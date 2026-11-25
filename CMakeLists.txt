@@ -21,6 +21,7 @@ add_library(${TARGET} STATIC ${HDRS} ${SRCS})
 target_include_directories(${TARGET} PUBLIC ${HDR_DIR})
 
 if(EmbeddedIOServices_build_tests)
+    enable_testing()
     #include mock
     add_subdirectory (mock)
     #include test

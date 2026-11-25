@@ -37,3 +37,12 @@ FetchContent_MakeAvailable(gtest)
 target_link_libraries(${TARGET} gtest gtest_main gmock)
 
 add_test(ALLTESTS ${TARGET})
+
+# Protocol-only MCP2515 tests; no platform SPI driver is linked.
+add_executable(MCP2515_CANServiceTests
+    ../HardwareAbstractions/MCP2515/test/MCP2515_CANServiceTests.cpp
+    ../HardwareAbstractions/MCP2515/src/MCP2515_CANService.cpp)
+target_include_directories(MCP2515_CANServiceTests PRIVATE
+    ../HardwareAbstractions/MCP2515/include)
+target_link_libraries(MCP2515_CANServiceTests PRIVATE EmbeddedIOServices gtest_main)
+add_test(NAME MCP2515_CANServiceTests COMMAND MCP2515_CANServiceTests)
