@@ -8,17 +8,19 @@ namespace EmbeddedIOServices
     struct communication_prefix_receive_callback_t
     {
     public:
-        communication_prefix_receive_callback_t(communication_receive_callback_t callBack, const void *prefix, const size_t prefixLength, const bool handlesData) :
+        communication_prefix_receive_callback_t(communication_receive_callback_t callBack, const void *prefix, const size_t prefixLength, const bool Buffered, const bool handlesData) :
 			CallBack(callBack),
             Prefix(prefix),
             PrefixLength(prefixLength),
+			Buffered(Buffered),
 			HandlesData(handlesData)
         {}
 		
 		communication_receive_callback_t CallBack;
         const void *Prefix;
         const size_t PrefixLength;
-		const bool HandlesData;
+		const bool Buffered : 1;
+		const bool HandlesData : 1;
     };
 	typedef uint32_t communication_prefix_receive_callback_id_t;
 
@@ -45,7 +47,7 @@ namespace EmbeddedIOServices
 		 * @param receiveCallBack A pointer to the callback function
 		 * @return Id which the receiveCallBack has been registered to
 		 */
-		communication_prefix_receive_callback_id_t RegisterReceiveCallBack(communication_receive_callback_t receiveCallBack, const void *prefix, const size_t prefixLength, const bool handlesData = true);
+		communication_prefix_receive_callback_id_t RegisterReceiveCallBack(communication_receive_callback_t receiveCallBack, const void *prefix, const size_t prefixLength, const bool Buffered = true, const bool handlesData = true);
 
 		/**
 		 * @brief Unregister a callback with the service.

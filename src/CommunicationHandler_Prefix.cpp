@@ -7,12 +7,13 @@
 #ifdef COMMUNICATIONHANDLER_PREFIX_H
 namespace EmbeddedIOServices
 {	
-	communication_prefix_receive_callback_id_t CommunicationHandler_Prefix::RegisterReceiveCallBack(communication_receive_callback_t receiveCallBack, const void *prefix, const size_t prefixLength, const bool handlesData)
+	communication_prefix_receive_callback_id_t CommunicationHandler_Prefix::RegisterReceiveCallBack(communication_receive_callback_t receiveCallBack, const void *prefix, const size_t prefixLength, const bool Buffered, const bool handlesData)
 	{
 		_receiveCallBackMap.insert({_nextId, communication_prefix_receive_callback_t(
 				receiveCallBack,
 				prefix,
 				prefixLength,
+				Buffered,
 				handlesData
 			)
 		});
@@ -49,26 +50,32 @@ namespace EmbeddedIOServices
 		auto next = _receiveCallBackMap.begin();
 
 		std::vector<uint8_t> response;
+		void *prefix = nullptr;
+		size_t prefixLength = 0;
 		CommunicationServiceShim shim([&](const void *data, size_t length)
 		{
+			if(prefixLength > 0)
+				response.insert(response.end(), static_cast<const uint8_t *>(prefix), static_cast<const uint8_t *>(prefix) + prefixLength);
 			response.insert(response.end(), static_cast<const uint8_t *>(data), static_cast<const uint8_t *>(data) + length);
 		}, sendService->Ready());
 
 		while(next != _receiveCallBackMap.end() && length > handled) 
 		{
-			if(next->second.PrefixLength <= length && std::strncmp(reinterpret_cast<const char *>(data) + handled, reinterpret_cast<const char *>(next->second.Prefix), next->second.PrefixLength) == 0)
+			prefix = const_cast<void *>(next->second.Prefix);
+			prefixLength = next->second.PrefixLength;
+			if(prefixLength <= length - handled && std::memcmp(reinterpret_cast<const uint8_t *>(data) + handled, prefix, prefixLength) == 0)
 			{
 				//call the callback
 				const size_t handledThisTime = next->second.CallBack(
-					&shim,
-					reinterpret_cast<const uint8_t *>(data) + handled + next->second.PrefixLength, 
-					length - handled - next->second.PrefixLength
+					next->second.Buffered ? &shim : sendService,
+					reinterpret_cast<const uint8_t *>(data) + handled + prefixLength, 
+					length - handled - prefixLength
 				);
 				//if data was handled, go back to the beginning of the callback list
 				if(!next->second.HandlesData || handledThisTime > 0)
 				{
 					//add to the amount of data handled
-					handled += handledThisTime + next->second.PrefixLength;
+					handled += handledThisTime + prefixLength;
 					next = _receiveCallBackMap.begin();
 					continue;
 				}

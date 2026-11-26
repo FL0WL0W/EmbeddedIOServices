@@ -69,6 +69,7 @@ namespace EmbeddedIOServices
         _sendState.FramesRemainingInBlock = 0;
         _sendState.WaitingForFlowControl = true;
         _sendState.FramePending = true;
+        _sendState.LastProgressTick = _timerService == nullptr ? 0 : _timerService->GetTick();
         _sendState.Active = true;
 
         CANData_t firstFrame;
