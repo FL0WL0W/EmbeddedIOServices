@@ -285,7 +285,7 @@ namespace EmbeddedIOServices
         if (_sendState.Active && (_timerService == nullptr || tick_t(_timerService->GetTick() - _sendState.LastProgressTick) >= _timeoutTicks))
             _sendState.Active = false;
 
-        return !_sendState.Active;
+        return _canService->Ready() && !_sendState.Active;
     }
 }
 #endif

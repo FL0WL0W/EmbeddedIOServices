@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include "CommunicationService_ISOTP.h"
 #include "MockCANService.h"
+#include "MockTimerService.h"
 #include <vector>
 using namespace testing;
 using namespace EmbeddedIOServices;
@@ -12,13 +13,19 @@ namespace UnitTests
     {
     protected:
         MockCANService _canService;
+        NiceMock<MockTimerService> _timerService;
+        CommunicationService_ISOTPTests()
+        {
+            ON_CALL(_timerService, GetTick()).WillByDefault([this] { return _timerService.Tick; });
+            ON_CALL(_timerService, GetTicksPerSecond()).WillByDefault(Return(1000000));
+        }
         const CANIdentifier_t _listenId = { 0x700, 0 };
         const CANIdentifier_t _transmitId = { 0x708, 0 };
     };
 
     TEST_F(CommunicationService_ISOTPTests, SendsSingleFrameForSevenBytesOrLess)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         const uint8_t payload[3] = { 0x22, 0xF1, 0x90 };
 
         EXPECT_CALL(_canService, Send(_transmitId, _, 4, _))
@@ -35,7 +42,7 @@ namespace UnitTests
 
     TEST_F(CommunicationService_ISOTPTests, SendsFirstFrameAndConsecutiveFramesForLongPayload)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         const uint8_t payload[10] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 
         InSequence sequence;
@@ -65,7 +72,7 @@ namespace UnitTests
 
     TEST_F(CommunicationService_ISOTPTests, SendsOneConsecutiveFramePerTransmitCompletion)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         const uint8_t payload[20] = {
             0, 1, 2, 3, 4, 5, 6, 7, 8, 9,
             10, 11, 12, 13, 14, 15, 16, 17, 18, 19
@@ -117,7 +124,7 @@ namespace UnitTests
 
     TEST_F(CommunicationService_ISOTPTests, ReceivesSingleFramePayload)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         std::vector<uint8_t> received;
         service.RegisterReceiveCallBack([&received](ICommunicationService *sendService, const void *data, size_t length) {
             const uint8_t * const bytes = reinterpret_cast<const uint8_t *>(data);
@@ -136,7 +143,7 @@ namespace UnitTests
 
     TEST_F(CommunicationService_ISOTPTests, ReassemblesMultiFramePayloadAndSendsFlowControl)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         std::vector<uint8_t> received;
         service.RegisterReceiveCallBack([&received](ICommunicationService *sendService, const void *data, size_t length) {
             const uint8_t * const bytes = reinterpret_cast<const uint8_t *>(data);
@@ -166,7 +173,7 @@ namespace UnitTests
 
     TEST_F(CommunicationService_ISOTPTests, AbortsMultiFrameSendOnFlowControlOverflow)
     {
-        CommunicationService_ISOTP service(&_canService, _listenId, _transmitId);
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
         const uint8_t payload[10] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
 
         // Only first frame should be sent; consecutive frames must NOT be sent

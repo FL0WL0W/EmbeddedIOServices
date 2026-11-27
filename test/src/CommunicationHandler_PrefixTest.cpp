@@ -21,7 +21,7 @@ namespace UnitTests
 
 		CommunicationHandler_PrefixTest()
 		{
-			_communicationService.RegisterReceiveCallBack([this](ICommunicationService *sendService, const void *data, size_t len) { return this->_communicationHandler_Prefix.Receive(send, data, len); });
+			_communicationService.RegisterReceiveCallBack([this](ICommunicationService *sendService, const void *data, size_t len) { return this->_communicationHandler_Prefix.Receive(sendService, data, len); });
 			_communicationHandler_Prefix.RegisterReceiveCallBack([this](ICommunicationService *sendService, const void *data, size_t len) { this->handler1count++; return this->handler1return != 0? this->handler1return-- : 0; }, "a", 1);
 			_communicationHandler_Prefix.RegisterReceiveCallBack([this](ICommunicationService *sendService, const void *data, size_t len) { this->handler2count++; return this->handler2return != 0? this->handler2return-- : 0; }, "b", 1);
 			_communicationHandler_Prefix.RegisterReceiveCallBack([this](ICommunicationService *sendService, const void *data, size_t len) { this->handler3count++; return this->handler3return != 0? this->handler3return-- : 0; }, "b", 1);

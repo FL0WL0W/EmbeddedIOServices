@@ -1,101 +1,96 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "ITimerService.h"
 #include "MockTimerService.h"
+#include <vector>
+
 using namespace testing;
 using namespace EmbeddedIOServices;
 
 namespace UnitTests
 {
-    class timerTestClass
+    class TimerServiceTest : public ::testing::Test
     {
-        public:
-        int lastCallBack;
+    protected:
+        NiceMock<MockTimerService> Timer;
+        std::vector<int> Calls;
 
-        void testCallback1()
+        TimerServiceTest()
         {
-            lastCallBack = 1;
+            ON_CALL(Timer, GetTick()).WillByDefault([this] { return Timer.Tick; });
+            ON_CALL(Timer, GetTicksPerSecond()).WillByDefault(Return(1000000));
         }
-        void testCallback2()
+
+        void InterruptAt(tick_t tick)
         {
-            lastCallBack = 2;
+            Timer.Tick = tick;
+            Timer.ReturnCallBackPrivateFunction();
         }
     };
 
-	TEST(TimerService, WhenAddingLaterTask_ThenFirstTaskIsCalledFirst)
-	{
-        timerTestClass *timerTestClassInstance = new timerTestClass();
+    TEST_F(TimerServiceTest, ExecutesTasksInDeadlineOrder)
+    {
+        Task first([&] { Calls.push_back(1); });
+        Task second([&] { Calls.push_back(2); });
+        Timer.ScheduleTask(&first, 100);
+        Timer.ScheduleTask(&second, 150);
+        // Scheduling updates are applied by the timer interrupt.
+        InterruptAt(0);
+        EXPECT_TRUE(static_cast<bool>(first.Scheduled));
+        EXPECT_TRUE(static_cast<bool>(second.Scheduled));
+        EXPECT_TRUE(Calls.empty());
+        InterruptAt(100);
+        EXPECT_EQ(Calls, (std::vector<int>{1}));
+        EXPECT_FALSE(static_cast<bool>(first.Scheduled));
+        EXPECT_TRUE(static_cast<bool>(second.Scheduled));
+        InterruptAt(150);
+        EXPECT_EQ(Calls, (std::vector<int>{1, 2}));
+        EXPECT_FALSE(static_cast<bool>(second.Scheduled));
+        InterruptAt(200);
+        EXPECT_EQ(Calls.size(), 2U);
+    }
 
-		MockTimerService timerService;
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(0));
+    TEST_F(TimerServiceTest, PreservesDeadlineOrderAcrossTickWrap)
+    {
+        Timer.Tick = 0xFFFFFF00U;
+        Task first([&] { Calls.push_back(1); });
+        Task second([&] { Calls.push_back(2); });
+        Timer.ScheduleTask(&first, 0xFFFFFF80U);
+        Timer.ScheduleTask(&second, 0x20U);
+        InterruptAt(0xFFFFFF00U);
+        EXPECT_TRUE(Calls.empty());
+        InterruptAt(0xFFFFFF80U);
+        EXPECT_EQ(Calls, (std::vector<int>{1}));
+        EXPECT_TRUE(static_cast<bool>(second.Scheduled));
+        InterruptAt(0x20U);
+        EXPECT_EQ(Calls, (std::vector<int>{1, 2}));
+        EXPECT_FALSE(static_cast<bool>(second.Scheduled));
+    }
 
-		Task *task1 = new Task([timerTestClassInstance](){ timerTestClassInstance->testCallback1(); });
-		Task *task2 = new Task([timerTestClassInstance](){ timerTestClassInstance->testCallback2(); });
+    TEST_F(TimerServiceTest, ReschedulingReplacesTheOldDeadline)
+    {
+        Task task([&] { Calls.push_back(1); });
+        Timer.ScheduleTask(&task, 100);
+        InterruptAt(0);
+        Timer.ScheduleTask(&task, 200);
+        InterruptAt(0);
+        InterruptAt(100);
+        EXPECT_TRUE(Calls.empty());
+        EXPECT_TRUE(static_cast<bool>(task.Scheduled));
+        InterruptAt(200);
+        EXPECT_EQ(Calls, (std::vector<int>{1}));
+        EXPECT_FALSE(static_cast<bool>(task.Scheduled));
+    }
 
-		timerService.ScheduleTask(task1, 100);
-		bool scheduled;
-		ASSERT_EQ(true, scheduled = task1->Scheduled) << "first callback not set as scheduled";
-		ASSERT_EQ(task1, *timerService.GetTaskList().begin()) << "ScheduledTask not set to first";
-			
-		timerService.ScheduleTask(task2, 150);
-		ASSERT_EQ(true, scheduled = task1->Scheduled) << "first callback not still scheduled";
-		ASSERT_EQ(true, scheduled = task2->Scheduled) << "second callback not set as scheduled";
-		ASSERT_EQ(task1, *timerService.GetTaskList().begin()) << "ScheduledTask not set to first after new later task added";
-		ASSERT_EQ(task2, *++timerService.GetTaskList().begin()) << "NextTask not set to second  after new later task added";
-
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(100));
-
-		timerService.ReturnCallBackPrivateFunction();
-		ASSERT_EQ(false, scheduled = task1->Scheduled) << "first callback still set as scheduled";
-		ASSERT_EQ(true, scheduled = task2->Scheduled) << "second callback not still scheduled";
-		ASSERT_EQ(1, timerTestClassInstance->lastCallBack) << "first callback not called";
-		ASSERT_EQ(false, scheduled = (*timerService.GetTaskList().begin())->Scheduled) << "Schedule not set to second after first task called";
-
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(150));
-
-		timerService.ReturnCallBackPrivateFunction();
-		ASSERT_EQ(false, scheduled = task1->Scheduled) << "first callback still set as scheduled";
-		ASSERT_EQ(false, scheduled = task2->Scheduled) << "second callback still set as scheduled";
-		ASSERT_EQ(2, timerTestClassInstance->lastCallBack) << "second callback not called";
-			
-		//make sure another callback doesnt mess it up
-		timerTestClassInstance->lastCallBack = 0;
-		timerService.ReturnCallBackPrivateFunction();
-		ASSERT_EQ(false, scheduled = task1->Scheduled) << "first callback still set as scheduled";
-		ASSERT_EQ(false, scheduled = task2->Scheduled) << "second callback still set as scheduled";
-		ASSERT_EQ(0, timerTestClassInstance->lastCallBack) << "callback was called";
-
-		//overflow tasks
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(2900000000));
-
-		timerService.ScheduleTask(task1, 3000000000);
-		ASSERT_EQ(task1, *timerService.GetTaskList().begin()) << "ScheduledTask not set to first";
-
-		timerService.ScheduleTask(task2, 300);
-		ASSERT_EQ(task1, *timerService.GetTaskList().begin()) << "ScheduledTask not set to first after new later task added";
-		ASSERT_EQ(task2, *++timerService.GetTaskList().begin()) << "NextTask not set to second  after new later task added";
-
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(3000000000));
-		timerService.ReturnCallBackPrivateFunction();
-		//ASSERT_EQ(0, task2->TickDeviation) << "second callback not called";
-		ASSERT_EQ(1, timerTestClassInstance->lastCallBack) << "tick deviation not set correctly";
-		ASSERT_EQ(false, scheduled = (*timerService.GetTaskList().begin())->Scheduled) << "Schedule tick not set to second overflow task after first task called";
-
-		EXPECT_CALL(timerService, GetTick())
-			.WillRepeatedly(Return(301));
-		timerService.ReturnCallBackPrivateFunction();
-		//ASSERT_EQ(1, task2->TickDeviation) << "second callback not called";
-		ASSERT_EQ(2, timerTestClassInstance->lastCallBack) << "tick deviation not set correctly";
-		ASSERT_EQ(false, scheduled = (*++timerService.GetTaskList().begin())->Scheduled) << "Schedule tick not set to second overflow task after second task called";
-
-		//make sure another callback doesnt mess it up
-		timerTestClassInstance->lastCallBack = 0;
-		timerService.ReturnCallBackPrivateFunction();
-		ASSERT_EQ(0, timerTestClassInstance->lastCallBack) << "callback was called";
-	}
+    TEST_F(TimerServiceTest, CancellationPreventsExecution)
+    {
+        Task task([&] { Calls.push_back(1); });
+        Timer.ScheduleTask(&task, 100);
+        InterruptAt(0);
+        EXPECT_TRUE(static_cast<bool>(task.Scheduled));
+        Timer.UnScheduleTask(&task);
+        InterruptAt(0);
+        EXPECT_FALSE(static_cast<bool>(task.Scheduled));
+        InterruptAt(100);
+        EXPECT_TRUE(Calls.empty());
+    }
 }

@@ -68,6 +68,9 @@ namespace EmbeddedIOServices
 	public:
 		virtual ~ICANService();
 
+		// Transport-backed drivers can expose their underlying readiness here.
+		virtual bool Ready() { return true; }
+
 		/**
 		 * @brief Called when the service receives data. This will loop through all of the register callbacks 
 		 * until there is either no data left to be processed
