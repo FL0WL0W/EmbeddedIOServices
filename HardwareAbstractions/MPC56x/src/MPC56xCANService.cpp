@@ -4,7 +4,6 @@
 using namespace EmbeddedIOServices;
 namespace MPC56x
 {
-    MPC56xCANService MPC56xCANService::_instance;
     namespace
     {
         // TouCAN flags are read-one/write-zero, unlike FlexCAN2's W1C flags.

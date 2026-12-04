@@ -21,10 +21,13 @@ namespace MPC56x
             std::uint32_t OverflowCount = 0;
         };
         TransmitQueue _queues[3];
-        static MPC56xCANService _instance;
         MPC56xCANService() = default;
     public:
-        static MPC56xCANService& Instance() { return _instance; }
+        static MPC56xCANService& Instance()
+        {
+            static MPC56xCANService instance;
+            return instance;
+        }
         // systemClockHz is the actual IMB3 clock inherited from the loader.
         bool Initialize(CANModule module, std::uint32_t systemClockHz,
             CANBaudRate baudRate = CANBaudRate::Kbps500,
