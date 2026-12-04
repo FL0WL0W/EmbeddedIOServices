@@ -282,7 +282,7 @@ namespace EmbeddedIOServices
 
     bool CommunicationService_ISOTP::Ready()
     {
-        if (_sendState.Active && (_timerService == nullptr || tick_t(_timerService->GetTick() - _sendState.LastProgressTick) >= _timeoutTicks))
+        if (_sendState.Active && _timerService != nullptr && tick_t(_timerService->GetTick() - _sendState.LastProgressTick) >= _timeoutTicks)
             _sendState.Active = false;
 
         return _canService->Ready() && !_sendState.Active;

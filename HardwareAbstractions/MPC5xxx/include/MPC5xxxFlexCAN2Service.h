@@ -60,7 +60,7 @@ namespace MPC5xxx
 			uint32_t OverflowCount = 0U;
 		};
 
-		static TransmitQueueState _transmitQueues[CANPeripheralCount];
+		TransmitQueueState _transmitQueues[CANPeripheralCount];
 		MPC5xxxFlexCAN2Service() = default;
 
 	public:

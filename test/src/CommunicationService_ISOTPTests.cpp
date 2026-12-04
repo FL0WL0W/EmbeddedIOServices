@@ -122,6 +122,36 @@ namespace UnitTests
         EXPECT_TRUE(service.Ready());
     }
 
+    TEST_F(CommunicationService_ISOTPTests, ReadyPreservesMultiFrameSendWithoutTimer)
+    {
+        CommunicationService_ISOTP service(&_canService, nullptr, _listenId, _transmitId);
+        const uint8_t payload[20] = {};
+        std::vector<can_send_completion_callback_t> completions;
+        completions.reserve(3);
+        EXPECT_CALL(_canService, Send(_transmitId, _, 8, _))
+            .Times(3)
+            .WillRepeatedly([&](const CANIdentifier_t, const CANData_t,
+                const uint8_t, can_send_completion_callback_t completion) {
+                completions.push_back(completion);
+            });
+
+        service.Send(payload, sizeof(payload));
+        ASSERT_EQ(1U, completions.size());
+        EXPECT_FALSE(service.Ready());
+        completions[0]();
+        EXPECT_FALSE(service.Ready());
+
+        const CANData_t flowControl = { 0x30, 0, 0, 0, 0, 0, 0, 0 };
+        _canService.Receive(_listenId, flowControl, 3);
+        ASSERT_EQ(2U, completions.size());
+        EXPECT_FALSE(service.Ready());
+        completions[1]();
+        ASSERT_EQ(3U, completions.size());
+        EXPECT_FALSE(service.Ready());
+        completions[2]();
+        EXPECT_TRUE(service.Ready());
+    }
+
     TEST_F(CommunicationService_ISOTPTests, ReceivesSingleFramePayload)
     {
         CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);

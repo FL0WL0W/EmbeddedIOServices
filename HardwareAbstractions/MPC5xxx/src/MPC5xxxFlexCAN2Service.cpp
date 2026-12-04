@@ -34,8 +34,6 @@ namespace MPC5xxx
 	#endif
 	};
 
-	MPC5xxxFlexCAN2Service::TransmitQueueState
-		MPC5xxxFlexCAN2Service::_transmitQueues[CANPeripheralCount];
 
 	static uint32_t DisableExternalInterrupts()
 	{
@@ -165,7 +163,7 @@ namespace MPC5xxx
 		// MB32..MB63 form a hardware-backed software FIFO. Frame contents live in
 		// inactive message buffers and only the queue head is activated, so CAN-ID
 		// arbitration cannot reorder queued frames.
-		TransmitQueueState &transmitQueue = _transmitQueues[busNumber];
+		TransmitQueueState &transmitQueue = Instance()._transmitQueues[busNumber];
 		can_send_completion_callback_t completion;
 		const uint32_t previousMsr = DisableExternalInterrupts();
 		if (transmitQueue.Count != 0U)
