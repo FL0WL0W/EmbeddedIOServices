@@ -8,7 +8,7 @@ public:
 	static bool Initialize(std::uint32_t referenceClockHz, std::uint32_t requestedSystemClockHz,
 		std::uint32_t lockTimeoutIterations = 1000000U);
 private:
-	static MPC56xxSystemClockService _instance;
+	static MPC56xxSystemClockService& Instance();
 	static std::uint32_t _referenceClockHz;
 	static bool _ready;
 	MPC56xxSystemClockService();

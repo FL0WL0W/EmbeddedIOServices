@@ -51,17 +51,20 @@ namespace
 
 namespace MPC5xxx
 {
-	MPC5xxxDecrementTimerService MPC5xxxDecrementTimerService::_instance;
 
 	MPC5xxxDecrementTimerService& MPC5xxxDecrementTimerService::Instance()
 	{
-		return _instance;
+		static MPC5xxxDecrementTimerService instance;
+		return instance;
 	}
 
 	bool MPC5xxxDecrementTimerService::Initialize()
 	{
 		if (!MPC5xxxSystemClockService::Ready())
 			return false;
+
+		// Construct before the decrementer interrupt can use the service.
+		Instance();
 
 		// Prevent an inherited or immediately-expiring decrementer value from
 		// firing as soon as the application enables interrupts.

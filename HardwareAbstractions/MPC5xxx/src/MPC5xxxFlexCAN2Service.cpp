@@ -34,7 +34,6 @@ namespace MPC5xxx
 	#endif
 	};
 
-	MPC5xxxFlexCAN2Service MPC5xxxFlexCAN2Service::_instance;
 	MPC5xxxFlexCAN2Service::TransmitQueueState
 		MPC5xxxFlexCAN2Service::_transmitQueues[CANPeripheralCount];
 
@@ -234,7 +233,7 @@ namespace MPC5xxx
 				(void)can.TIMER.R; // Unlock after reading the complete mailbox.
 				can.IFRL.R = flag;
 				mb.CS.B.CODE = RX_EMPTY;
-				_instance.Receive(identifier, data, dlc);
+				Instance().Receive(identifier, data, dlc);
 			}
 			// Pick up flags raised while the preceding snapshot was processed.
 		}
@@ -242,7 +241,8 @@ namespace MPC5xxx
 
 	MPC5xxxFlexCAN2Service& MPC5xxxFlexCAN2Service::Instance()
 	{
-		return _instance;
+		static MPC5xxxFlexCAN2Service instance;
+		return instance;
 	}
 
 	uint8_t MPC5xxxFlexCAN2Service::Initialize(
@@ -253,6 +253,9 @@ namespace MPC5xxx
 		if (busNumber >= CANPeripheralCount ||
 			!MPC5xxxSystemClockService::Ready())
 			return 0xFFU;
+
+		// Construct before mailbox interrupts can dispatch receive callbacks.
+		Instance();
 
 		const uint32_t externalCrystalHz =
 			MPC5xxxSystemClockService::GetExternalCrystalFrequency();

@@ -16,7 +16,6 @@ namespace MPC5xxx
 	class MPC5xxxDecrementTimerService final : public EmbeddedIOServices::ITimerService
 	{
 	private:
-		static MPC5xxxDecrementTimerService _instance;
 		static bool _initialized;
 
 		MPC5xxxDecrementTimerService() = default;

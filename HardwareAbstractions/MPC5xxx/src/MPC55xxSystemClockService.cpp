@@ -41,7 +41,11 @@ std::uint32_t Apply(std::uint32_t value, const Settings& s, std::uint8_t rfd)
 }
 
 namespace MPC5xxx {
-	MPC55xxSystemClockService MPC55xxSystemClockService::_instance;
+	MPC55xxSystemClockService& MPC55xxSystemClockService::Instance()
+	{
+		static MPC55xxSystemClockService instance;
+		return instance;
+	}
 	std::uint32_t MPC55xxSystemClockService::_referenceClockHz = 0U;
 	bool MPC55xxSystemClockService::_ready = false;
 
@@ -50,10 +54,11 @@ namespace MPC5xxx {
 	bool MPC55xxSystemClockService::Initialize(std::uint32_t referenceHz,
 		std::uint32_t requestedHz, std::uint32_t timeout)
 	{
+		auto& instance = Instance();
 		_referenceClockHz = referenceHz;
 		if (referenceHz < 8000000U || referenceHz > 20000000U || requestedHz == 0U || timeout == 0U)
 			return false;
-		if (FMPLL.SYNSR.B.LOCK != 0U && _instance.SystemClockHzImplementation() == requestedHz) {
+		if (FMPLL.SYNSR.B.LOCK != 0U && instance.SystemClockHzImplementation() == requestedHz) {
 			_ready = true;
 			return true;
 		}

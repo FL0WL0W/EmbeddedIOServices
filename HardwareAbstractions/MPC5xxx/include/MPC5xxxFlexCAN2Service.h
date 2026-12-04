@@ -61,7 +61,6 @@ namespace MPC5xxx
 		};
 
 		static TransmitQueueState _transmitQueues[CANPeripheralCount];
-		static MPC5xxxFlexCAN2Service _instance;
 		MPC5xxxFlexCAN2Service() = default;
 
 	public:

@@ -65,7 +65,11 @@ void ApplyESYNCR2(std::uint32_t& esyncr2, std::uint8_t rfd)
 }
 
 namespace MPC5xxx {
-	MPC56xxSystemClockService MPC56xxSystemClockService::_instance;
+	MPC56xxSystemClockService& MPC56xxSystemClockService::Instance()
+	{
+		static MPC56xxSystemClockService instance;
+		return instance;
+	}
 	std::uint32_t MPC56xxSystemClockService::_referenceClockHz = 0U;
 	bool MPC56xxSystemClockService::_ready = false;
 
@@ -74,10 +78,11 @@ namespace MPC5xxx {
 	bool MPC56xxSystemClockService::Initialize(std::uint32_t referenceHz,
 		std::uint32_t requestedHz, std::uint32_t timeout)
 	{
+		auto& instance = Instance();
 		_referenceClockHz = referenceHz;
 		if (referenceHz < 8000000U || referenceHz > 20000000U || requestedHz == 0U || timeout == 0U)
 			return false;
-		if (FMPLL.SYNSR.B.LOCK != 0U && _instance.SystemClockHzImplementation() == requestedHz) {
+		if (FMPLL.SYNSR.B.LOCK != 0U && instance.SystemClockHzImplementation() == requestedHz) {
 			_ready = true;
 			return true;
 		}
