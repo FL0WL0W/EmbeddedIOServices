@@ -6,7 +6,10 @@ namespace MPC56x
     MPC56xSPIService::MPC56xSPIService(const MPC56xSPIServiceConfiguration& config,
         volatile QSMCMRegisters& registers) : _qspi(registers), _configuration(config)
     {
-        if (config.ChipSelect > 3U || (config.BitsPerWord != 8U && config.BitsPerWord != 16U) ||
+        if (config.ChipSelect > 3U || config.ChipSelectMask > 0xFU ||
+            config.FrameCommandCount > 32U ||
+            ((config.FrameCommands == nullptr) != (config.FrameCommandCount == 0U)) ||
+            (config.BitsPerWord != 8U && config.BitsPerWord != 16U) ||
             config.ClockSpeedHz == 0U || config.SystemClockHz == 0U) return;
         const std::uint64_t denominator = 2ULL * config.ClockSpeedHz;
         const auto baud = (config.SystemClockHz + denominator - 1U) / denominator;
@@ -16,13 +19,19 @@ namespace MPC56x
             31999999999ULL) / 32000000000ULL;
         if (baud > 255U || before > 127U || after > 255U) return;
         _qspi.MCR &= 0x7FFFU; // Leave SCI settings alone; exit STOP.
-        if ((_qspi.Control1 & 0x8000U) != 0U) return; // Loader must finish its transaction.
+        // Interrupts may have been disabled halfway through a loader transfer.
+        // Let that hardware queue finish before replacing its configuration.
+        std::uint32_t remaining = 100000U;
+        while ((_qspi.Control1 & 0x8000U) != 0U && remaining != 0U) --remaining;
+        if ((_qspi.Control1 & 0x8000U) != 0U) return;
         _qspi.Control1 = 0U;
         _qspi.Control2 = 0U;
         _qspi.Control3 = 0U;
-        const auto pin = static_cast<std::uint8_t>(8U << config.ChipSelect);
+        _chipSelectMask = config.ChipSelectMask != 0U ? config.ChipSelectMask :
+            static_cast<std::uint8_t>(1U << config.ChipSelect);
+        const auto pin = static_cast<std::uint8_t>(_chipSelectMask << 3U);
         // PCS inactive high; MOSI/SCK outputs, MISO input. PCS0 is also SS.
-        _qspi.Port = static_cast<std::uint16_t>((_qspi.Port & ~4U) | pin | 8U |
+        _qspi.Port = static_cast<std::uint16_t>((_qspi.Port & 0xFF80U) | 0x78U |
             (config.IdleHigh ? 4U : 0U));
         _qspi.PinAssignment |= static_cast<std::uint8_t>(pin | 0x0BU);
         _qspi.DataDirection = static_cast<std::uint8_t>((_qspi.DataDirection | pin | 0x0EU) & ~1U);
@@ -47,21 +56,30 @@ namespace MPC56x
         {
             _qspi.Transmit[i] = bytes == 2U
                 ? static_cast<std::uint16_t>((std::uint16_t(tx[i * 2U]) << 8U) | tx[i * 2U + 1U]) : tx[i];
-            // Keep CS asserted between frames; release it after the last one.
-            _qspi.Command[i] = static_cast<std::uint8_t>(0x70U |
-                (i + 1U < _frames ? 0x80U : 0U) | (0xFU & ~(1U << _configuration.ChipSelect)));
+            if (_configuration.FrameCommands != nullptr &&
+                _configuration.FrameCommandCount == _frames)
+                _qspi.Command[i] = _configuration.FrameCommands[i];
+            else
+            {
+                // Keep CS asserted between frames; release it after the last one.
+                _qspi.Command[i] = static_cast<std::uint8_t>(0x70U |
+                    (i + 1U < _frames ? 0x80U : 0U) | (0xFU & ~_chipSelectMask));
+            }
         }
         (void)_qspi.Status;
         _qspi.Status = 0U; // Read-one/write-zero flags.
         _qspi.Control2 = static_cast<std::uint16_t>((_frames - 1U) << 8U);
         _pending = true;
+        #if defined(__powerpc__) || defined(__PPC__)
         asm volatile("eieio" ::: "memory");
+        #endif
         _qspi.Control1 = static_cast<std::uint16_t>(0x8000U | _delays);
         return true;
     }
     void MPC56xSPIService::Service()
     {
         if (!_pending || (_qspi.Status & 0x80U) == 0U) return;
+        _qspi.Control1 &= 0x7FFFU;
         const std::size_t bytes = _configuration.BitsPerWord / 8U;
         for (std::size_t i = 0U; i < _frames; ++i)
         {
