@@ -1,115 +1,110 @@
 #include "Esp32IdfPwmService.h"
 #include <algorithm>
-#include <math.h>
+#include <cmath>
 #include "driver/ledc.h"
-#include "esp_clk_tree.h"
-#include "esp_log.h"
 
 using namespace EmbeddedIOServices;
 
 namespace Esp32
-{		
-	static void ledc_timer_set(ledc_mode_t speed_mode, ledc_timer_t timer_num, ledc_timer_bit_t duty_resolution, uint32_t freq_hz)
-	{
-		ledc_timer_config_t ledc_timer = {
-			.speed_mode       = speed_mode,
-			.duty_resolution  = duty_resolution,
-			.timer_num        = timer_num,
-			.freq_hz          = freq_hz,
-			.clk_cfg          = LEDC_USE_PLL_DIV_CLK
-		};
-		ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
-	}
+{
+    void Esp32IdfPwmService::InitInput(pwmpin_t pin, float minFrequency)
+    {
+        // LEDC is output-only. Input capture is not implemented by this backend.
+        (void)pin;
+        (void)minFrequency;
+    }
 
-	void Esp32IdfPwmService::InitPin(pwmpin_t pin, PinDirection direction, uint16_t minFrequency)
-	{
-		if (pin == 0xFFFF)
-			return;
-			
-		auto handleIterator = _pinHandleMap.find(pin);
+    void Esp32IdfPwmService::InitOutput(pwmpin_t pin, float frequency, float pulseWidth)
+    {
+        if (pin == 0xFFFF || !IsValidOutput(frequency, pulseWidth) || frequency < 1.0f)
+            return;
+        if (_pinHandleMap.find(pin) != _pinHandleMap.end())
+        {
+            WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+            return;
+        }
+        if (_ledcTimerIdx >= LEDC_TIMER_MAX) return;
+        const uint32_t hz = static_cast<uint32_t>(frequency);
+        const uint8_t resolution = ledc_find_suitable_duty_resolution(80000000, hz);
+        if (resolution == 0) return;
+        const uint8_t timer = _ledcTimerIdx++;
+        ledc_timer_config_t timerConfig = {};
+        timerConfig.speed_mode = LEDC_LOW_SPEED_MODE;
+        timerConfig.duty_resolution = static_cast<ledc_timer_bit_t>(resolution);
+        timerConfig.timer_num = static_cast<ledc_timer_t>(timer);
+        timerConfig.freq_hz = hz;
+        timerConfig.clk_cfg = LEDC_USE_PLL_DIV_CLK;
+        ESP_ERROR_CHECK(ledc_timer_config(&timerConfig));
+        const float actualFrequency = ledc_get_freq(LEDC_LOW_SPEED_MODE, static_cast<ledc_timer_t>(timer));
+        const uint32_t precision = 1U << resolution;
+        const uint32_t dutyTicks = std::min(precision - 1U,
+            static_cast<uint32_t>(std::round(pulseWidth * actualFrequency * precision)));
+        ledc_channel_config_t channelConfig = {};
+        channelConfig.gpio_num = pin;
+        channelConfig.speed_mode = LEDC_LOW_SPEED_MODE;
+        channelConfig.channel = static_cast<ledc_channel_t>(timer);
+        channelConfig.intr_type = LEDC_INTR_DISABLE;
+        channelConfig.timer_sel = static_cast<ledc_timer_t>(timer);
+        channelConfig.duty = dutyTicks;
+        channelConfig.hpoint = 0;
+        ESP_ERROR_CHECK(ledc_channel_config(&channelConfig));
+        _pinHandleMap.insert({pin, {timer, timer, resolution, static_cast<float>(dutyTicks) / precision}});
+        if (pulseWidth == 0.0f || pulseWidth == 1.0f / frequency)
+            WriteDuty(pin, pulseWidth == 0.0f ? 0.0f : 1.0f);
+    }
 
-		if(handleIterator != _pinHandleMap.end())
-		{
+    void Esp32IdfPwmService::ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth)
+    {
+        frequency = 0.0f;
+        pulseWidth = 0.0f;
+        const auto it = _pinHandleMap.find(pin);
+        if (it == _pinHandleMap.end()) return;
+        frequency = ledc_get_freq(LEDC_LOW_SPEED_MODE, static_cast<ledc_timer_t>(it->second.Timer));
+        if (frequency > 0.0f) pulseWidth = it->second.Duty / frequency;
+    }
 
-		}
-		else
-		{
-			uint8_t ledcTimer = _ledcTimerIdx++;
-			if(ledcTimer >= LEDC_TIMER_MAX)
-				return;
-			uint8_t ledcChannel = ledcTimer;
+    void Esp32IdfPwmService::WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth)
+    {
+        if (!IsValidOutput(frequency, pulseWidth) || frequency < 1.0f) return;
+        auto it = _pinHandleMap.find(pin);
+        if (it == _pinHandleMap.end()) return;
+        const uint32_t hz = static_cast<uint32_t>(frequency);
+        const uint8_t resolution = ledc_find_suitable_duty_resolution(80000000, hz);
+        if (resolution == 0) return;
+        ledc_timer_config_t config = {};
+        config.speed_mode = LEDC_LOW_SPEED_MODE;
+        config.duty_resolution = static_cast<ledc_timer_bit_t>(resolution);
+        config.timer_num = static_cast<ledc_timer_t>(it->second.Timer);
+        config.freq_hz = hz;
+        config.clk_cfg = LEDC_USE_PLL_DIV_CLK;
+        ESP_ERROR_CHECK(ledc_timer_config(&config));
+        it->second.Resolution = resolution;
+        const float actualFrequency = ledc_get_freq(LEDC_LOW_SPEED_MODE, config.timer_num);
+        WriteDuty(pin, std::min(1.0f, pulseWidth * actualFrequency));
+    }
 
-			// Prepare and then apply the LEDC PWM timer configuration
-			ledc_timer_config_t ledc_timer = {
-				.speed_mode       = LEDC_LOW_SPEED_MODE,
-				.duty_resolution  = (ledc_timer_bit_t)ledc_find_suitable_duty_resolution(80000000, minFrequency),
-				.timer_num        = (ledc_timer_t)ledcTimer,
-				.freq_hz          = minFrequency,
-				.clk_cfg          = LEDC_USE_PLL_DIV_CLK
-			};
-			ESP_ERROR_CHECK(ledc_timer_config(&ledc_timer));
+    void Esp32IdfPwmService::WriteDuty(pwmpin_t pin, float duty)
+    {
+        if (!std::isfinite(duty) || duty < 0.0f || duty > 1.0f) return;
+        auto it = _pinHandleMap.find(pin);
+        if (it == _pinHandleMap.end()) return;
+        const auto channel = static_cast<ledc_channel_t>(it->second.Channel);
+        if (duty == 0.0f || duty == 1.0f)
+        {
+            ESP_ERROR_CHECK(ledc_stop(LEDC_LOW_SPEED_MODE, channel, duty == 1.0f ? 1 : 0));
+            it->second.Duty = duty;
+            return;
+        }
+        const uint32_t precision = 1U << it->second.Resolution;
+        const uint32_t ticks = std::min(precision - 1U, static_cast<uint32_t>(std::round(duty * precision)));
+        ESP_ERROR_CHECK(ledc_set_duty(LEDC_LOW_SPEED_MODE, channel, ticks));
+        ESP_ERROR_CHECK(ledc_update_duty(LEDC_LOW_SPEED_MODE, channel));
+        it->second.Duty = static_cast<float>(ticks) / precision;
+    }
 
-			// Prepare and then apply the LEDC PWM channel configuration
-			ledc_channel_config_t ledc_channel = {
-				.gpio_num       = pin,
-				.speed_mode     = LEDC_LOW_SPEED_MODE,
-				.channel        = (ledc_channel_t)ledcChannel,
-				.intr_type      = LEDC_INTR_DISABLE,
-				.timer_sel      = (ledc_timer_t)ledcTimer,
-				.duty           = 0, // Set duty to 0%
-				.hpoint         = 0
-			};
-			ESP_ERROR_CHECK(ledc_channel_config(&ledc_channel));
-
-			_pinHandleMap.insert({ pin, { ledcTimer, ledcChannel } });
-		}
-	}
-		
-	PwmValue Esp32IdfPwmService::ReadPin(pwmpin_t pin)
-	{
-		PwmValue value = PwmValue();
-		if (pin == 0xFFFF)
-			return value;
-		
-		return value;
-	}
-	
-	void Esp32IdfPwmService::WritePin(pwmpin_t pin, PwmValue value)
-	{
-		if (pin == 0xFFFF)
-			return;
-
-		if(value.Period == std::numeric_limits<float>::quiet_NaN() || value.PulseWidth == std::numeric_limits<float>::quiet_NaN())
-			return;
-
-		auto handleIterator = _pinHandleMap.find(pin);
-
-		if(handleIterator != _pinHandleMap.end()) 
-		{
-			const int frequency = 1 / value.Period;
-			//this is kinda hacky but it handle edgecase where output should be high
-			if(value.PulseWidth < 0 || value.PulseWidth == std::numeric_limits<float>::infinity())
-			{
-				ledc_timer_set(LEDC_LOW_SPEED_MODE, (ledc_timer_t)handleIterator->second.Timer, (ledc_timer_bit_t)1, 1);
-				ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel, 2);
-				ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel);
-			}
-			else if(frequency < 1)
-			{
-				ledc_timer_set(LEDC_LOW_SPEED_MODE, (ledc_timer_t)handleIterator->second.Timer, (ledc_timer_bit_t)1, 1);
-				ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel, 0);
-				ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel);
-			}
-			else
-			{
-				const int duty_resolution = ledc_find_suitable_duty_resolution(80000000, frequency);
-				const uint32_t precision = 1 << duty_resolution;
-				const uint32_t div_param = (((uint64_t) 80000000 << 8) + frequency * precision / 2) / (frequency * precision);
-				const uint32_t duty = (value.PulseWidth / value.Period) * precision;
-				ledc_timer_set(LEDC_LOW_SPEED_MODE, (ledc_timer_t)handleIterator->second.Timer, (ledc_timer_bit_t)duty_resolution, frequency);
-				ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel, duty);
-				ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)handleIterator->second.Channel);
-			}
-		}
-	}
+    void Esp32IdfPwmService::WritePulseWidth(pwmpin_t pin, float pulseWidth)
+    {
+        const float frequency = ReadFrequency(pin);
+        if (IsValidOutput(frequency, pulseWidth)) WriteDuty(pin, frequency * pulseWidth);
+    }
 }

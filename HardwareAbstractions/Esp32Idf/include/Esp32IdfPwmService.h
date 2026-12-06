@@ -12,6 +12,8 @@ namespace Esp32
 	{
 		uint8_t Timer;
 		uint8_t Channel;
+        uint8_t Resolution;
+        float Duty;
 	};
 	class Esp32IdfPwmService : public EmbeddedIOServices::IPwmService
 	{
@@ -19,9 +21,12 @@ namespace Esp32
 		std::map<EmbeddedIOServices::pwmpin_t, Esp32IdfPwmHandle> _pinHandleMap;
 		uint8_t _ledcTimerIdx = 0;
 	public:
-		void InitPin(EmbeddedIOServices::pwmpin_t pin, EmbeddedIOServices::PinDirection direction, uint16_t minFrequency);
-		EmbeddedIOServices::PwmValue ReadPin(EmbeddedIOServices::pwmpin_t pin);
-		void WritePin(EmbeddedIOServices::pwmpin_t pin, EmbeddedIOServices::PwmValue value);
+        void InitInput(EmbeddedIOServices::pwmpin_t pin, float minFrequency) override;
+        void InitOutput(EmbeddedIOServices::pwmpin_t pin, float frequency, float pulseWidth) override;
+        void ReadFrequencyAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float& frequency, float& pulseWidth) override;
+        void WriteFrequencyAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float frequency, float pulseWidth) override;
+        void WriteDuty(EmbeddedIOServices::pwmpin_t pin, float duty) override;
+        void WritePulseWidth(EmbeddedIOServices::pwmpin_t pin, float pulseWidth) override;
 	};
 }
 #endif

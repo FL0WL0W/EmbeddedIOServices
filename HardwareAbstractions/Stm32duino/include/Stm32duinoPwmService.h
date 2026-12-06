@@ -1,4 +1,3 @@
-#include "PinDirection.h"
 #include "IPwmService.h"
 #include "stdint.h"
 
@@ -10,9 +9,12 @@ namespace Stm32
 	class Stm32duinoPwmService : public EmbeddedIOServices::IPwmService
 	{
 	public:
-		void InitPin(uint16_t pin, EmbeddedIOServices::PinDirection direction, uint16_t minFrequency);
-		EmbeddedIOServices::PwmValue ReadPin(uint16_t pin);
-		void WritePin(uint16_t pin, EmbeddedIOServices::PwmValue value);
+        void InitInput(uint16_t pin, float minFrequency) override;
+        void InitOutput(uint16_t pin, float frequency, float pulseWidth) override;
+        void ReadFrequencyAndPulseWidth(uint16_t pin, float& frequency, float& pulseWidth) override;
+        void WriteDuty(uint16_t pin, float duty) override;
+        void WritePulseWidth(uint16_t pin, float pulseWidth) override;
+        void WriteFrequencyAndPulseWidth(uint16_t pin, float frequency, float pulseWidth) override;
 	};
 }
 #endif

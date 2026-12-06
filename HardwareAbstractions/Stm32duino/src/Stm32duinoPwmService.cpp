@@ -1,3 +1,4 @@
+#include <cmath>
 #include "Stm32duinoConf.h"
 #include "Stm32duinoPwmService.h"
 #include <algorithm>
@@ -377,91 +378,75 @@ namespace Stm32
         return TimAndChannel();
 	}
 		
-	void Stm32duinoPwmService::InitPin(uint16_t pin, PinDirection direction, uint16_t minFrequency)
+    void Stm32duinoPwmService::InitInput(uint16_t pin, float minFrequency)
+    {
+        if (!std::isfinite(minFrequency) || minFrequency <= 0.0f) return;
+
+        if (pin == 0 || pin == 0xFFFF)
+            return;
+
+        TimAndChannel timAndChannel = Stm32duinoPwmPinToTimAndChannel(pin);
+        if (!timAndChannel.TIM) return;
+
+        // Select capture range.
+        uint32_t prescaler = (HAL_RCC_GetSysClockFreq() / minFrequency) / 65535;
+
+        if (_timFrequencyLocked[timAndChannel.Index] && timAndChannel.TIM->PSC != prescaler)
+            return;
+        _timFrequencyLocked[timAndChannel.Index] = true;
+        EnableTimerInterrupts(timAndChannel.Index);
+
+        TimInit(timAndChannel.Index, prescaler, 65535U);
+        // TODO: configure the capture channels and GPIO for this backend.
+    }
+
+    void Stm32duinoPwmService::InitOutput(uint16_t pin, float frequency, float pulseWidth)
+    {
+        if (!IsValidOutput(frequency, pulseWidth)) return;
+
+        if (pin == 0 || pin == 0xFFFF)
+            return;
+
+        TimAndChannel timAndChannel = Stm32duinoPwmPinToTimAndChannel(pin);
+        if (!timAndChannel.TIM) return;
+
+        // Select timer resolution.
+        uint32_t prescaler = (HAL_RCC_GetSysClockFreq() / frequency) / 65535;
+
+        const uint16_t period = static_cast<uint16_t>(
+            HAL_RCC_GetSysClockFreq() / (frequency * (prescaler + 1)) - 1);
+        TimInit(timAndChannel.Index, prescaler, period);
+        WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+        // TODO: configure and start the PWM channel and GPIO for this backend.
+    }
+
+	void Stm32duinoPwmService::ReadFrequencyAndPulseWidth(uint16_t pin, float& frequency, float& pulseWidth)
 	{
-		if (pin == 0)
+		frequency = 0.0f;
+        pulseWidth = 0.0f;
+		if (pin == 0 || pin == 0xFFFF)
 			return;
-					
-		TimAndChannel timAndChannel = Stm32duinoPwmPinToTimAndChannel(pin);
-				
-		//set prescaler
-		uint32_t prescaler = (HAL_RCC_GetSysClockFreq() / minFrequency) / 65535;
-		
-		if(direction == In)
-		{		
-			if (_timFrequencyLocked[timAndChannel.Index] && timAndChannel.TIM->PSC != prescaler)
-				return;
-			_timFrequencyLocked[timAndChannel.Index] = true;
-			EnableTimerInterrupts(timAndChannel.Index);
-		}
-		
-		TimInit(timAndChannel.Index, prescaler, static_cast<uint16_t>(ceil(minFrequency / (prescaler+1))));
-
-		// if (direction == Out)
-		// {
-		// 	TIM_OC_InitTypeDef TIM_OC_InitStruct = {0};
-
-		// 	TIM_OC_InitStruct.OCMode = TIM_OCMODE_PWM1;
-		// 	TIM_OC_InitStruct.Pulse = 32767;
-		// 	TIM_OC_InitStruct.OCPolarity = TIM_OCPOLARITY_HIGH;
-		// 	TIM_OC_InitStruct.OCFastMode = TIM_OCFAST_ENABLE;
-		// 	TIM_OC_InitStruct.OCIdleState = TIM_OCIDLESTATE_RESET;
-		// 	HAL_TIM_PWM_ConfigChannel(&TIM_Handle, &TIM_OC_InitStruct, timAndChannel.TIM_Channel);
-
-		// 	HAL_TIM_PWM_Start(&TIM_Handle, timAndChannel.TIM_Channel);
-		// }
-		// else
-		// {
-		// 	TIM_IC_InitTypeDef TIM_IC_InitStruct = {0};
-
-		// 	TIM_IC_InitStruct.ICPolarity = (timAndChannel.TIM_Channel == TIM_CHANNEL_1 || timAndChannel.TIM_Channel == TIM_CHANNEL_3)? TIM_INPUTCHANNELPOLARITY_RISING : TIM_INPUTCHANNELPOLARITY_FALLING;
-		// 	TIM_IC_InitStruct.ICSelection = TIM_ICSELECTION_DIRECTTI;
-		// 	TIM_IC_InitStruct.ICPrescaler = TIM_ICPSC_DIV1;
-		// 	TIM_IC_InitStruct.ICFilter = 0;
-
-		// 	HAL_TIM_IC_ConfigChannel(&TIM_Handle, &TIM_IC_InitStruct, timAndChannel.TIM_Channel);
-
-		// 	TIM_IC_InitStruct.ICPolarity = (timAndChannel.TIM_Channel == TIM_CHANNEL_1 || timAndChannel.TIM_Channel == TIM_CHANNEL_3)? TIM_INPUTCHANNELPOLARITY_FALLING : TIM_INPUTCHANNELPOLARITY_RISING;
-		// 	TIM_IC_InitStruct.ICSelection = TIM_ICSELECTION_INDIRECTTI;
-
-		// 	switch(timAndChannel.TIM_Channel)
-		// 	{
-		// 		case TIM_CHANNEL_1:
-		// 			HAL_TIM_IC_ConfigChannel(&TIM_Handle, &TIM_IC_InitStruct, TIM_CHANNEL_2);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC1);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC2);
-		// 			HAL_TIM_IC_Start_IT(&TIM_Handle, TIM_CHANNEL_2);
-		// 			break;
-		// 		case TIM_CHANNEL_2:
-		// 			HAL_TIM_IC_ConfigChannel(&TIM_Handle, &TIM_IC_InitStruct, TIM_CHANNEL_1);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC1);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC2);
-		// 			HAL_TIM_IC_Start_IT(&TIM_Handle, TIM_CHANNEL_1);
-		// 			break;
-		// 		case TIM_CHANNEL_3:
-		// 			HAL_TIM_IC_ConfigChannel(&TIM_Handle, &TIM_IC_InitStruct, TIM_CHANNEL_4);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC3);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC4);
-		// 			HAL_TIM_IC_Start_IT(&TIM_Handle, TIM_CHANNEL_4);
-		// 			break;
-		// 		case TIM_CHANNEL_4:
-		// 			HAL_TIM_IC_ConfigChannel(&TIM_Handle, &TIM_IC_InitStruct, TIM_CHANNEL_3);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC3);
-		// 			__HAL_TIM_ENABLE_IT(&TIM_Handle, TIM_IT_CC4);
-		// 			HAL_TIM_IC_Start_IT(&TIM_Handle, TIM_CHANNEL_3);
-		// 			break;
-		// 	}
-		// 	HAL_TIM_IC_Start_IT(&TIM_Handle, timAndChannel.TIM_Channel);
-		// }
-	}
-		
-	PwmValue Stm32duinoPwmService::ReadPin(uint16_t pin)
-	{
-		PwmValue value = PwmValue();
-		if (pin == 0)
-			return value;
 		
 		TimAndChannel timAndChannel = Stm32duinoPwmPinToTimAndChannel(pin);
+        if (!timAndChannel.TIM) return;
+        const unsigned channel = timAndChannel.TIM_Channel / 4U;
+        const uint32_t mode = channel < 2 ? timAndChannel.TIM->CCMR1 : timAndChannel.TIM->CCMR2;
+        if (((mode >> ((channel % 2U) * 8U)) & 3U) == 0U)
+        {
+            const float tickSeconds = static_cast<float>(timAndChannel.TIM->PSC + 1U) / HAL_RCC_GetSysClockFreq();
+            frequency = 1.0f / ((timAndChannel.TIM->ARR + 1.0f) * tickSeconds);
+            uint32_t compare = 0;
+            switch (timAndChannel.TIM_Channel)
+            {
+                case TIM_CHANNEL_1: compare = timAndChannel.TIM->CCR1; break;
+                case TIM_CHANNEL_2: compare = timAndChannel.TIM->CCR2; break;
+                case TIM_CHANNEL_3: compare = timAndChannel.TIM->CCR3; break;
+                case TIM_CHANNEL_4: compare = timAndChannel.TIM->CCR4; break;
+            }
+            pulseWidth = compare * tickSeconds;
+            return;
+        }
+
 
 		uint8_t iCMinus1 = 0;
 		uint8_t iCMinus1Neg = 0;
@@ -474,7 +459,7 @@ namespace Stm32
 				break;
 			case TIM_CHANNEL_2:
 				iCMinus1 = 1;
-				iCMinus1Neg = 2;
+				iCMinus1Neg = 0;
 				break;
 			case TIM_CHANNEL_3:
 				iCMinus1 = 2;
@@ -486,50 +471,65 @@ namespace Stm32
 				break;
 		}
 
+        // Capture arrays are updated by the timer ISR. Snapshot the related
+        // edges together so one read cannot straddle an interrupt update.
+        const uint32_t interruptMask = __get_PRIMASK();
+        __disable_irq();
 		int32_t pulseTick = static_cast<int32_t>(_timCurrentCC[timAndChannel.Index][iCMinus1Neg]) - _timCurrentCC[timAndChannel.Index][iCMinus1];
 		if(pulseTick < 0)
 			pulseTick = static_cast<int32_t>(_timCurrentCC[timAndChannel.Index][iCMinus1Neg]) - _timPreviousCC[timAndChannel.Index][iCMinus1];
 		if (pulseTick < 0)
 			pulseTick = (static_cast<int32_t>(_timCurrentCC[timAndChannel.Index][iCMinus1Neg]) - _timCurrentCC[timAndChannel.Index][iCMinus1]) + 65535;
 		uint16_t periodTick = _timCurrentCC[timAndChannel.Index][iCMinus1] - _timPreviousCC[timAndChannel.Index][iCMinus1];
+        __set_PRIMASK(interruptMask);
 				
 		float clockFactor = static_cast<float>(timAndChannel.TIM->PSC + 1) / HAL_RCC_GetSysClockFreq();
 
-		value.PulseWidth = pulseTick * clockFactor;
-		value.Period = periodTick * clockFactor;
+		pulseWidth = pulseTick * clockFactor;
+		frequency = periodTick == 0 ? 0.0f : 1.0f / (periodTick * clockFactor);
 		
-		return value;
+		return;
 	}
 	
-	void Stm32duinoPwmService::WritePin(uint16_t pin, PwmValue value)
-	{
-		if (pin == 0)
-			return;
-		
-		TimAndChannel timAndChannel = Stm32duinoPwmPinToTimAndChannel(pin);
-				
-		if (!_timFrequencyLocked[timAndChannel.Index])
-		{
-			//Set period
-			const uint32_t clockFrequency = HAL_RCC_GetSysClockFreq();
-			timAndChannel.TIM->PSC = (clockFrequency * value.Period) / 65535;
-			timAndChannel.TIM->ARR = static_cast<uint16_t>(ceil((clockFrequency * value.Period) / (timAndChannel.TIM->PSC+1)));
-		}
+    void Stm32duinoPwmService::WriteDuty(uint16_t pin, float duty)
+    {
+        if (pin == 0 || pin == 0xFFFF || !std::isfinite(duty) || duty < 0.0f || duty > 1.0f) return;
+        TimAndChannel timer = Stm32duinoPwmPinToTimAndChannel(pin);
+        if (!timer.TIM) return;
+        const uint32_t compare = (timer.TIM->ARR + 1.0f) * duty;
+        switch (timer.TIM_Channel)
+        {
+            case TIM_CHANNEL_1: timer.TIM->CCR1 = compare; break;
+            case TIM_CHANNEL_2: timer.TIM->CCR2 = compare; break;
+            case TIM_CHANNEL_3: timer.TIM->CCR3 = compare; break;
+            case TIM_CHANNEL_4: timer.TIM->CCR4 = compare; break;
+        }
+    }
 
-		//set pulse width
-		switch (timAndChannel.TIM_Channel)
-		{
-		case TIM_CHANNEL_1:
-			timAndChannel.TIM->CCR1 = timAndChannel.TIM->ARR * (value.PulseWidth / value.Period);
-			break;
-		case TIM_CHANNEL_2:
-			timAndChannel.TIM->CCR2 = timAndChannel.TIM->ARR * (value.PulseWidth / value.Period);
-			break;
-		case TIM_CHANNEL_3:
-			timAndChannel.TIM->CCR3 = timAndChannel.TIM->ARR * (value.PulseWidth / value.Period);
-			break;
-		case TIM_CHANNEL_4:
-			timAndChannel.TIM->CCR4 = timAndChannel.TIM->ARR * (value.PulseWidth / value.Period);
-		}
-	}
+    void Stm32duinoPwmService::WritePulseWidth(uint16_t pin, float pulseWidth)
+    {
+        const float frequency = ReadFrequency(pin);
+        if (IsValidOutput(frequency, pulseWidth)) WriteDuty(pin, frequency * pulseWidth);
+    }
+
+    void Stm32duinoPwmService::WriteFrequencyAndPulseWidth(uint16_t pin, float frequency, float pulseWidth)
+    {
+        if (pin == 0 || pin == 0xFFFF || !IsValidOutput(frequency, pulseWidth)) return;
+        TimAndChannel timer = Stm32duinoPwmPinToTimAndChannel(pin);
+        if (!timer.TIM) return;
+        const uint32_t clock = HAL_RCC_GetSysClockFreq();
+        const uint32_t prescaler = (clock / frequency) / 65535.0f;
+        const uint32_t period = clock / (frequency * (prescaler + 1.0f));
+        if (period == 0U) return;
+        // Stage prescaler, period and compare together using timer preload.
+        timer.TIM->CR1 |= TIM_CR1_ARPE | TIM_CR1_UDIS;
+        if (timer.TIM_Channel < TIM_CHANNEL_3)
+            timer.TIM->CCMR1 |= 1U << (3U + (timer.TIM_Channel / 4U) * 8U);
+        else
+            timer.TIM->CCMR2 |= 1U << (3U + ((timer.TIM_Channel / 4U) - 2U) * 8U);
+        timer.TIM->PSC = prescaler;
+        timer.TIM->ARR = period - 1U;
+        WriteDuty(pin, frequency * pulseWidth);
+        timer.TIM->CR1 &= ~TIM_CR1_UDIS;
+    }
 }

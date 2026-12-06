@@ -6,10 +6,13 @@ namespace EmbeddedIOServices
 {
 	class PwmService_W80x : public IPwmService
 	{
+    protected:
+        uint8_t _outputChannels = 0;
 	public:
-		void InitPin(pwmpin_t pin, PinDirection direction, uint16_t minFreqeuncy);
-		PwmValue ReadPin(pwmpin_t pin);
-		void WritePin(pwmpin_t pin, PwmValue value);
+        void InitInput(pwmpin_t pin, float minFrequency) override;
+        void InitOutput(pwmpin_t pin, float frequency, float pulseWidth) override;
+        void ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth) override;
+        void WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth) override;
 		static uint8_t PinToChannel(pwmpin_t pin);
 	};
 }

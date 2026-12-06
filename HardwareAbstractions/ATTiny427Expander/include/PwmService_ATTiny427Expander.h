@@ -1,4 +1,3 @@
-#include "PinDirection.h"
 #include "IPwmService.h"
 #include "ATTiny427_ExpanderService.h"
 
@@ -43,14 +42,15 @@ namespace EmbeddedIOServices
 		ATTiny427_ExpanderService::Attiny427_ExpanderRegister & _VPORTB_DIR;
 		ATTiny427_ExpanderService::Attiny427_ExpanderRegister & _VPORTC_DIR;
 
-		void SetupTCADiv8Bit(uint16_t minFrequency);
-		void SetupTCADiv16Bit(uint16_t minFrequency);
+		void SetupTCADiv8Bit(float minFrequency);
+		void SetupTCADiv16Bit(float minFrequency);
 
 	public:
 		PwmService_ATTiny427Expander(ATTiny427_ExpanderService *aTTiny427ExpanderService);
-		void InitPin(pwmpin_t pin, EmbeddedIOServices::PinDirection direction, uint16_t minFrequency);
-		EmbeddedIOServices::PwmValue ReadPin(pwmpin_t pin);
-		void WritePin(pwmpin_t pin, EmbeddedIOServices::PwmValue value);
+        void InitInput(pwmpin_t pin, float minFrequency) override;
+        void InitOutput(pwmpin_t pin, float frequency, float pulseWidth) override;
+        void ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth) override;
+        void WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth) override;
 	};
 }
 #endif

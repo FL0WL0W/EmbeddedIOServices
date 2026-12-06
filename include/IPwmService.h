@@ -1,51 +1,49 @@
-#include "stdint.h"
-#include "PinDirection.h"
-
 #ifndef IPWMSERVICE_H
 #define IPWMSERVICE_H
+
+#include <cstdint>
+
 namespace EmbeddedIOServices
 {
-	typedef uint16_t pwmpin_t;
+    typedef uint16_t pwmpin_t;
 
-	/**
-	 * @brief Structure that contains the details of the PWM (Period, PulseWdith)
-	 */
-	struct PwmValue
-	{
-		float Period;
-		float PulseWidth;
+    class IPwmService
+    {
+    public:
+        virtual ~IPwmService() = default;
 
-		bool operator==(const PwmValue& rhs) const
-		{
-			return Period == rhs.Period
-				&& PulseWidth == rhs.PulseWidth;
-		}
-	};
+        // Frequencies are in Hz, pulse widths in seconds, and duty is 0..1.
+        // 0xFFFF is a null pin. Shared timer constraints belong to configuration.
+        virtual void InitInput(pwmpin_t pin, float minFrequency) = 0;
+        // Configure the initial waveform before enabling the output.
+        virtual void InitOutput(pwmpin_t pin, float frequency, float pulseWidth) = 0;
 
-	class IPwmService
-	{
-	public:
-		/**
-		 * @brief This method initializes the specified pin as a PWM input or output pin.
-		 * @param pin the pin number to be initialized. Pin number 0xFFFF is considered a null pin
-		 * @param direction the direction to initialize the pin as input or output
-		 * @param minFreqeuncy the minimum frequency the pwm pin will need to operate at
-		 */
-		virtual void InitPin(pwmpin_t pin, PinDirection direction, uint16_t minFreqeuncy) = 0;
+        // Inputs: latest captured waveform, or zeros when no capture is available.
+        // Outputs: configured waveform (register readback or cached configuration),
+        // not physical pin measurement. Return both values from one snapshot.
+        virtual void ReadFrequencyAndPulseWidth(
+            pwmpin_t pin, float& frequency, float& pulseWidth) = 0;
+        // Apply period and pulse width as a coordinated waveform update.
+        // Output frequencies must be finite and positive; pulse widths must be
+        // finite and in [0, 1/frequency]. Invalid writes leave the output unchanged.
+        // Zero/full duty represent steady inactive/active output levels.
+        virtual void WriteFrequencyAndPulseWidth(
+            pwmpin_t pin, float frequency, float pulseWidth) = 0;
 
-		/**
-		 * @brief This method reads the PWM state of the specified pin.
-		 * @param pin the pin number to be read. Pin number 0xFFFF is considered a null pin
-		 * @return PwmValue value of the pin state
-		 */
-		virtual PwmValue ReadPin(pwmpin_t pin) = 0;
+        virtual float ReadFrequency(pwmpin_t pin);
+        virtual float ReadPulseWidth(pwmpin_t pin);
+        virtual float ReadDuty(pwmpin_t pin);
+        virtual void ReadFrequencyAndDuty(pwmpin_t pin, float& frequency, float& duty);
 
-		/**
-		 * @brief This method writes the pwm state to the specified pin.
-		 * @param pin the pin number to be written. Pin number 0xFFFF is considered a null pin
-		 * @param value PwmValue value of the pin state
-		 */
-		virtual void WritePin(pwmpin_t pin, PwmValue value) = 0;
-	};
+        // Frequency changes preserve duty; duty/pulse-width changes preserve frequency.
+        // Partial writes require an initialized output with readable configuration.
+        virtual void WriteFrequency(pwmpin_t pin, float frequency);
+        virtual void WritePulseWidth(pwmpin_t pin, float pulseWidth);
+        virtual void WriteDuty(pwmpin_t pin, float duty);
+        virtual void WriteFrequencyAndDuty(pwmpin_t pin, float frequency, float duty);
+
+    protected:
+        static bool IsValidOutput(float frequency, float pulseWidth);
+    };
 }
 #endif
