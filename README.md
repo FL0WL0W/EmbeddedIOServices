@@ -16,10 +16,15 @@ This is a unit tested hardware abstraction for embedded systems. The timer servi
     <li>ScheduleRecurringInterrupt(uint16 pin, CallBack callBack)
     <li>ScheduleNextInterrupt(uint16 pin, CallBack callBack)
   </ul>
-  <li>IPwmService (frequency in Hz, pulse width in seconds, duty from 0 to 1)</li>
+  <li>IPwmService (period/pulse width in seconds, frequency in Hz, duty from 0 to 1)</li>
   <ul>
     <li>InitInput(uint16 pin, float minFrequency)</li>
-    <li>InitOutput(uint16 pin, float frequency, float pulseWidth)</li>
+    <li>InitOutput(uint16 pin, float period, float pulseWidth)</li>
+    <li>ReadPeriodAndPulseWidth(uint16 pin, float&amp; period, float&amp; pulseWidth)</li>
+    <li>ReadPeriod(uint16 pin), ReadPeriodAndDutyCycle(uint16 pin, float&amp; period, float&amp; dutyCycle)</li>
+    <li>WritePeriodAndPulseWidth(uint16 pin, float period, float pulseWidth)</li>
+    <li>WritePeriodAndDutyCycle(uint16 pin, float period, float dutyCycle)</li>
+    <li>WritePeriod(uint16 pin, float period) preserves duty</li>
     <li>ReadFrequencyAndPulseWidth(uint16 pin, float&amp; frequency, float&amp; pulseWidth)</li>
     <li>ReadFrequency(uint16 pin), ReadPulseWidth(uint16 pin), ReadDuty(uint16 pin)</li>
     <li>ReadFrequencyAndDuty(uint16 pin, float&amp; frequency, float&amp; duty)</li>
@@ -28,7 +33,7 @@ This is a unit tested hardware abstraction for embedded systems. The timer servi
     <li>WriteFrequency(uint16 pin, float frequency) preserves duty</li>
     <li>WritePulseWidth(uint16 pin, float pulseWidth), WriteDuty(uint16 pin, float duty) preserve frequency</li>
   </ul>
-  <p>The combined frequency/pulse-width methods and initialization methods are
+  <p>The combined period/pulse-width methods and initialization methods are
   hardware primitives. All other methods have virtual defaults. Output reads
   return configured timing; input reads return captured timing, or zero when
   unavailable. Shared timer compatibility is a configuration responsibility.

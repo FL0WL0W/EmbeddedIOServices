@@ -450,9 +450,9 @@ namespace Stm32
         HAL_GPIO_Init(PinToGPIO(pin), &GPIO_InitStruct);
     }
 
-    void Stm32HalPwmService::InitOutput(uint16_t pin, float frequency, float pulseWidth)
+    void Stm32HalPwmService::InitOutput(uint16_t pin, float periodSeconds, float pulseWidth)
     {
-        if (!IsValidOutput(frequency, pulseWidth)) return;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
 
         if (pin == 0 || pin == 0xFFFF)
             return;
@@ -463,17 +463,17 @@ namespace Stm32
         EnableTimerClock(timAndChannel.Index);
 
         // Select timer resolution.
-        uint32_t prescaler = (HAL_RCC_GetSysClockFreq() / frequency) / 65535;
+        uint32_t prescaler = (HAL_RCC_GetSysClockFreq() * periodSeconds) / 65535;
 
         const uint16_t period = static_cast<uint16_t>(
-            HAL_RCC_GetSysClockFreq() / (frequency * (prescaler + 1)) - 1);
+            HAL_RCC_GetSysClockFreq() * periodSeconds / (prescaler + 1) - 1);
         TIM_HandleTypeDef TIM_Handle = TimInit(timAndChannel.Index, prescaler, period);
         EnableGPIOClock(pin);
 
         TIM_OC_InitTypeDef TIM_OC_InitStruct = {0};
 
         TIM_OC_InitStruct.OCMode = TIM_OCMODE_PWM1;
-        TIM_OC_InitStruct.Pulse = (TIM_Handle.Init.Period + 1.0f) * frequency * pulseWidth;
+        TIM_OC_InitStruct.Pulse = (TIM_Handle.Init.Period + 1.0f) * pulseWidth / periodSeconds;
         TIM_OC_InitStruct.OCPolarity = TIM_OCPOLARITY_HIGH;
         TIM_OC_InitStruct.OCFastMode = TIM_OCFAST_ENABLE;
         TIM_OC_InitStruct.OCIdleState = TIM_OCIDLESTATE_RESET;
@@ -489,9 +489,9 @@ namespace Stm32
         HAL_TIM_PWM_Start(&TIM_Handle, timAndChannel.TIM_Channel);
     }
 
-	void Stm32HalPwmService::ReadFrequencyAndPulseWidth(uint16_t pin, float& frequency, float& pulseWidth)
+	void Stm32HalPwmService::ReadPeriodAndPulseWidth(uint16_t pin, float& periodSeconds, float& pulseWidth)
 	{
-		frequency = 0.0f;
+		periodSeconds = 0.0f;
         pulseWidth = 0.0f;
 		if (pin == 0 || pin == 0xFFFF)
 			return;
@@ -503,7 +503,7 @@ namespace Stm32
         if (((mode >> ((channel % 2U) * 8U)) & 3U) == 0U)
         {
             const float tickSeconds = static_cast<float>(timAndChannel.TIM->PSC + 1U) / HAL_RCC_GetSysClockFreq();
-            frequency = 1.0f / ((timAndChannel.TIM->ARR + 1.0f) * tickSeconds);
+            periodSeconds = (timAndChannel.TIM->ARR + 1.0f) * tickSeconds;
             uint32_t compare = 0;
             switch (timAndChannel.TIM_Channel)
             {
@@ -554,8 +554,8 @@ namespace Stm32
 				
 		float clockFactor = static_cast<float>(timAndChannel.TIM->PSC + 1) / HAL_RCC_GetSysClockFreq();
 
-		pulseWidth = pulseTick * clockFactor;
-		frequency = periodTick == 0 ? 0.0f : 1.0f / (periodTick * clockFactor);
+		pulseWidth = periodTick == 0 ? 0.0f : pulseTick * clockFactor;
+		periodSeconds = periodTick * clockFactor;
 		
 		return;
 	}
@@ -577,18 +577,18 @@ namespace Stm32
 
     void Stm32HalPwmService::WritePulseWidth(uint16_t pin, float pulseWidth)
     {
-        const float frequency = ReadFrequency(pin);
-        if (IsValidOutput(frequency, pulseWidth)) WriteDuty(pin, frequency * pulseWidth);
+        const float period = ReadPeriod(pin);
+        if (IsValidOutput(period, pulseWidth)) WriteDuty(pin, pulseWidth / period);
     }
 
-    void Stm32HalPwmService::WriteFrequencyAndPulseWidth(uint16_t pin, float frequency, float pulseWidth)
+    void Stm32HalPwmService::WritePeriodAndPulseWidth(uint16_t pin, float periodSeconds, float pulseWidth)
     {
-        if (pin == 0 || pin == 0xFFFF || !IsValidOutput(frequency, pulseWidth)) return;
+        if (pin == 0 || pin == 0xFFFF || !IsValidOutput(periodSeconds, pulseWidth)) return;
         TimAndChannel timer = Stm32HalPwmPinToTimAndChannel(pin);
         if (!timer.TIM) return;
         const uint32_t clock = HAL_RCC_GetSysClockFreq();
-        const uint32_t prescaler = (clock / frequency) / 65535.0f;
-        const uint32_t period = clock / (frequency * (prescaler + 1.0f));
+        const uint32_t prescaler = (clock * periodSeconds) / 65535.0f;
+        const uint32_t period = clock * periodSeconds / (prescaler + 1.0f);
         if (period == 0U) return;
         // Stage prescaler, period and compare together using timer preload.
         timer.TIM->CR1 |= TIM_CR1_ARPE | TIM_CR1_UDIS;
@@ -598,7 +598,7 @@ namespace Stm32
             timer.TIM->CCMR2 |= 1U << (3U + ((timer.TIM_Channel / 4U) - 2U) * 8U);
         timer.TIM->PSC = prescaler;
         timer.TIM->ARR = period - 1U;
-        WriteDuty(pin, frequency * pulseWidth);
+        WriteDuty(pin, pulseWidth / periodSeconds);
         timer.TIM->CR1 &= ~TIM_CR1_UDIS;
     }
 }

@@ -22,9 +22,9 @@ namespace Esp32
 		uint8_t _ledcTimerIdx = 0;
 	public:
         void InitInput(EmbeddedIOServices::pwmpin_t pin, float minFrequency) override;
-        void InitOutput(EmbeddedIOServices::pwmpin_t pin, float frequency, float pulseWidth) override;
-        void ReadFrequencyAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float& frequency, float& pulseWidth) override;
-        void WriteFrequencyAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float frequency, float pulseWidth) override;
+        void InitOutput(EmbeddedIOServices::pwmpin_t pin, float periodSeconds, float pulseWidth) override;
+        void ReadPeriodAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float& periodSeconds, float& pulseWidth) override;
+        void WritePeriodAndPulseWidth(EmbeddedIOServices::pwmpin_t pin, float periodSeconds, float pulseWidth) override;
         void WriteDuty(EmbeddedIOServices::pwmpin_t pin, float duty) override;
         void WritePulseWidth(EmbeddedIOServices::pwmpin_t pin, float pulseWidth) override;
 	};

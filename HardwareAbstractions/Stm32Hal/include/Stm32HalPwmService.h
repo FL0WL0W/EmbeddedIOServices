@@ -10,11 +10,11 @@ namespace Stm32
 	{
 	public:
         void InitInput(uint16_t pin, float minFrequency) override;
-        void InitOutput(uint16_t pin, float frequency, float pulseWidth) override;
-        void ReadFrequencyAndPulseWidth(uint16_t pin, float& frequency, float& pulseWidth) override;
+        void InitOutput(uint16_t pin, float periodSeconds, float pulseWidth) override;
+        void ReadPeriodAndPulseWidth(uint16_t pin, float& periodSeconds, float& pulseWidth) override;
         void WriteDuty(uint16_t pin, float duty) override;
         void WritePulseWidth(uint16_t pin, float pulseWidth) override;
-        void WriteFrequencyAndPulseWidth(uint16_t pin, float frequency, float pulseWidth) override;
+        void WritePeriodAndPulseWidth(uint16_t pin, float periodSeconds, float pulseWidth) override;
 	};
 }
 #endif

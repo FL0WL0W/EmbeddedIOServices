@@ -9,8 +9,8 @@ namespace EmbeddedIOServices
     public:
         MOCK_METHOD2(InitInput, void(pwmpin_t, float));
         MOCK_METHOD3(InitOutput, void(pwmpin_t, float, float));
-        MOCK_METHOD3(ReadFrequencyAndPulseWidth, void(pwmpin_t, float&, float&));
-        MOCK_METHOD3(WriteFrequencyAndPulseWidth, void(pwmpin_t, float, float));
+        MOCK_METHOD3(ReadPeriodAndPulseWidth, void(pwmpin_t, float&, float&));
+        MOCK_METHOD3(WritePeriodAndPulseWidth, void(pwmpin_t, float, float));
     };
 }
 #endif

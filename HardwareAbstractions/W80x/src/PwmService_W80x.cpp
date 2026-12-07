@@ -18,9 +18,9 @@ namespace EmbeddedIOServices
         (void)pin;
     }
 
-    void PwmService_W80x::InitOutput(pwmpin_t pin, float frequency, float pulseWidth)
+    void PwmService_W80x::InitOutput(pwmpin_t pin, float periodSeconds, float pulseWidth)
     {
-        if (!IsValidOutput(frequency, pulseWidth)) return;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
 
         //Enable GPIO Clock
         RCC->CLK_EN |= RCC_CLK_EN_GPIO;
@@ -32,7 +32,7 @@ namespace EmbeddedIOServices
         const uint8_t channel = PinToChannel(pin);
         if (channel > 4) return;
 
-        WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+        WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
 
         //alternate function
         GPIOx->AF_SEL |= GPIOPin;
@@ -107,9 +107,9 @@ namespace EmbeddedIOServices
             PWM->CH4CR3 &= ~PWM_CH4CR3_POEN;
     }
 
-    void PwmService_W80x::ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth)
+    void PwmService_W80x::ReadPeriodAndPulseWidth(pwmpin_t pin, float& periodSeconds, float& pulseWidth)
     {
-        frequency = 0.0f;
+        periodSeconds = 0.0f;
         pulseWidth = 0.0f;
         if (pin == 0xFFFF) return;
         const uint8_t channel = PinToChannel(pin);
@@ -122,13 +122,12 @@ namespace EmbeddedIOServices
             : (PWM->CMPDAT >> (channel * 8)) & 0xFFU;
         const float clock = (480.0f / (RCC->CLK_DIV & 0xFFU) / ((RCC->CLK_DIV >> 16) & 0xFFU)) * 1000000.0f;
         if (period == 0) return;
-        frequency = clock / ((divider + 1.0f) * period);
+        periodSeconds = (divider + 1.0f) * period / clock;
         pulseWidth = pulse * (divider + 1.0f) / clock;
     }
-	void PwmService_W80x::WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth)
+	void PwmService_W80x::WritePeriodAndPulseWidth(pwmpin_t pin, float periodSeconds, float pulseWidth)
 	{
-        if (!IsValidOutput(frequency, pulseWidth)) return;
-        const float periodSeconds = 1.0f / frequency;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
 		const uint8_t apbclk = (480 / (0xFF & RCC->CLK_DIV)) / (0xFF & (RCC->CLK_DIV >> 16));
 		const uint8_t channel = PinToChannel(pin);
         if (channel > 4) return;

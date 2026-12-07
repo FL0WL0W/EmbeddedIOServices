@@ -10,9 +10,9 @@ namespace EmbeddedIOServices
         uint8_t _outputChannels = 0;
 	public:
         void InitInput(pwmpin_t pin, float minFrequency) override;
-        void InitOutput(pwmpin_t pin, float frequency, float pulseWidth) override;
-        void ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth) override;
-        void WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth) override;
+        void InitOutput(pwmpin_t pin, float periodSeconds, float pulseWidth) override;
+        void ReadPeriodAndPulseWidth(pwmpin_t pin, float& periodSeconds, float& pulseWidth) override;
+        void WritePeriodAndPulseWidth(pwmpin_t pin, float periodSeconds, float pulseWidth) override;
 		static uint8_t PinToChannel(pwmpin_t pin);
 	};
 }

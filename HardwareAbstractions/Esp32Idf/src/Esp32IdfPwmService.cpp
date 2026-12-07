@@ -14,13 +14,15 @@ namespace Esp32
         (void)minFrequency;
     }
 
-    void Esp32IdfPwmService::InitOutput(pwmpin_t pin, float frequency, float pulseWidth)
+    void Esp32IdfPwmService::InitOutput(pwmpin_t pin, float periodSeconds, float pulseWidth)
     {
-        if (pin == 0xFFFF || !IsValidOutput(frequency, pulseWidth) || frequency < 1.0f)
+        if (pin == 0xFFFF || !IsValidOutput(periodSeconds, pulseWidth))
             return;
+        const float frequency = 1.0f / periodSeconds;
+        if (!std::isfinite(frequency) || frequency < 1.0f || frequency >= 4294967296.0f) return;
         if (_pinHandleMap.find(pin) != _pinHandleMap.end())
         {
-            WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+            WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
             return;
         }
         if (_ledcTimerIdx >= LEDC_TIMER_MAX) return;
@@ -49,23 +51,29 @@ namespace Esp32
         channelConfig.hpoint = 0;
         ESP_ERROR_CHECK(ledc_channel_config(&channelConfig));
         _pinHandleMap.insert({pin, {timer, timer, resolution, static_cast<float>(dutyTicks) / precision}});
-        if (pulseWidth == 0.0f || pulseWidth == 1.0f / frequency)
+        if (pulseWidth == 0.0f || pulseWidth == periodSeconds)
             WriteDuty(pin, pulseWidth == 0.0f ? 0.0f : 1.0f);
     }
 
-    void Esp32IdfPwmService::ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth)
+    void Esp32IdfPwmService::ReadPeriodAndPulseWidth(pwmpin_t pin, float& periodSeconds, float& pulseWidth)
     {
-        frequency = 0.0f;
+        periodSeconds = 0.0f;
         pulseWidth = 0.0f;
         const auto it = _pinHandleMap.find(pin);
         if (it == _pinHandleMap.end()) return;
-        frequency = ledc_get_freq(LEDC_LOW_SPEED_MODE, static_cast<ledc_timer_t>(it->second.Timer));
-        if (frequency > 0.0f) pulseWidth = it->second.Duty / frequency;
+        const float frequency = ledc_get_freq(LEDC_LOW_SPEED_MODE, static_cast<ledc_timer_t>(it->second.Timer));
+        if (frequency > 0.0f)
+        {
+            periodSeconds = 1.0f / frequency;
+            pulseWidth = it->second.Duty * periodSeconds;
+        }
     }
 
-    void Esp32IdfPwmService::WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth)
+    void Esp32IdfPwmService::WritePeriodAndPulseWidth(pwmpin_t pin, float periodSeconds, float pulseWidth)
     {
-        if (!IsValidOutput(frequency, pulseWidth) || frequency < 1.0f) return;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
+        const float frequency = 1.0f / periodSeconds;
+        if (!std::isfinite(frequency) || frequency < 1.0f || frequency >= 4294967296.0f) return;
         auto it = _pinHandleMap.find(pin);
         if (it == _pinHandleMap.end()) return;
         const uint32_t hz = static_cast<uint32_t>(frequency);
@@ -104,7 +112,7 @@ namespace Esp32
 
     void Esp32IdfPwmService::WritePulseWidth(pwmpin_t pin, float pulseWidth)
     {
-        const float frequency = ReadFrequency(pin);
-        if (IsValidOutput(frequency, pulseWidth)) WriteDuty(pin, frequency * pulseWidth);
+        const float period = ReadPeriod(pin);
+        if (IsValidOutput(period, pulseWidth)) WriteDuty(pin, pulseWidth / period);
     }
 }

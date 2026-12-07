@@ -42,15 +42,15 @@ namespace EmbeddedIOServices
 		ATTiny427_ExpanderService::Attiny427_ExpanderRegister & _VPORTB_DIR;
 		ATTiny427_ExpanderService::Attiny427_ExpanderRegister & _VPORTC_DIR;
 
-		void SetupTCADiv8Bit(float minFrequency);
-		void SetupTCADiv16Bit(float minFrequency);
+		void SetupTCADiv8Bit(float periodSeconds);
+		void SetupTCADiv16Bit(float periodSeconds);
 
 	public:
 		PwmService_ATTiny427Expander(ATTiny427_ExpanderService *aTTiny427ExpanderService);
         void InitInput(pwmpin_t pin, float minFrequency) override;
-        void InitOutput(pwmpin_t pin, float frequency, float pulseWidth) override;
-        void ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth) override;
-        void WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth) override;
+        void InitOutput(pwmpin_t pin, float periodSeconds, float pulseWidth) override;
+        void ReadPeriodAndPulseWidth(pwmpin_t pin, float& periodSeconds, float& pulseWidth) override;
+        void WritePeriodAndPulseWidth(pwmpin_t pin, float periodSeconds, float pulseWidth) override;
 	};
 }
 #endif

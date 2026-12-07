@@ -24,9 +24,9 @@ namespace EmbeddedIOServices
     {
     }
 
-	void PwmService_ATTiny427Expander::SetupTCADiv16Bit(float minFrequency)
+	void PwmService_ATTiny427Expander::SetupTCADiv16Bit(float periodSeconds)
 	{
-		const uint16_t divExact = (20000000 / (minFrequency * ((1 << 16) - 1)));
+		const uint16_t divExact = (20000000 * periodSeconds / ((1 << 16) - 1));
 		uint8_t clksel = 0;
 		uint16_t div = 1;
 		if(divExact > 255)
@@ -110,9 +110,9 @@ namespace EmbeddedIOServices
 		_TCA_CTRLA |= 0x1;
 	}
 
-	void PwmService_ATTiny427Expander::SetupTCADiv8Bit(float minFrequency)
+	void PwmService_ATTiny427Expander::SetupTCADiv8Bit(float periodSeconds)
 	{
-		const uint16_t divExact = (20000000 / (minFrequency * ((1 << 8) - 1)));
+		const uint16_t divExact = (20000000 * periodSeconds / ((1 << 8) - 1));
 		uint8_t clksel = 0;
 		uint16_t div = 1;
 		if(divExact > 255)
@@ -214,9 +214,9 @@ namespace EmbeddedIOServices
         (void)minFrequency;
     }
 
-    void PwmService_ATTiny427Expander::InitOutput(pwmpin_t pin, float frequency, float pulseWidth)
+    void PwmService_ATTiny427Expander::InitOutput(pwmpin_t pin, float periodSeconds, float pulseWidth)
     {
-        if (!IsValidOutput(frequency, pulseWidth)) return;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
 
         if (pin == 0xFFFF)
             return;
@@ -242,82 +242,82 @@ namespace EmbeddedIOServices
         switch(pin)
         {
             case 3: //TCAWO3 or TODO TCB1WO
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x10;
                 _PORTMUX_TCAROUTEA &= ~0x8; //set TCA WO4 to PC3
                 _VPORTC_DIR |= 0x08;
                 break;
             case 4: //TCAWO4
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x20;
                 _PORTMUX_TCAROUTEA &= ~0x10; //set TCA WO4 to PA4
                 _VPORTA_DIR |= 0x10;
                 break;
             case 5: //TCAWO5 or TODO TCB0WO
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x40;
                 _PORTMUX_TCAROUTEA &= ~0x20; //set TCA WO5 to PC5
                 _VPORTC_DIR |= 0x20;
                 break;
             case 8: //TCAWO0
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x01 : 0x10);
                 _PORTMUX_TCAROUTEA &= ~0x1; //set TCA WO0 to PB0
                 _VPORTB_DIR |= 0x01;
                 break;
             case 9: //TCAWO1
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x02 : 0x20);
                 _PORTMUX_TCAROUTEA &= ~0x2; //set TCA WO1 to PB1
                 _VPORTB_DIR |= 0x02;
                 break;
             case 10: //TCAWO2
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x04 : 0x40);
                 _PORTMUX_TCAROUTEA &= ~0x4; //set TCA WO2 to PB2
                 _VPORTB_DIR |= 0x04;
                 break;
             case 11: //TCAWO0'
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x01 : 0x10);;
                 _PORTMUX_TCAROUTEA |= 0x1; //set TCA WO0 to PB3
                 _VPORTB_DIR |= 0x08;
                 break;
             case 12: //TCAWO1'
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x02 : 0x20);
                 _PORTMUX_TCAROUTEA |= 0x2; //set TCA WO1 to PB4
                 _VPORTB_DIR |= 0x10;
                 break;
             case 13: //TCAWO2'
                 if(_TCA_CTRLD == 0x1 && (_TCA_CTRLB & 0x7) != 0)
-                    SetupTCADiv8Bit(frequency);
+                    SetupTCADiv8Bit(periodSeconds);
                 else
-                    SetupTCADiv16Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                    SetupTCADiv16Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | (_TCA_CTRLD == 0x1? 0x04 : 0x40);
                 _PORTMUX_TCAROUTEA |= 0x4; //set TCA WO2 to PB5
                 _VPORTB_DIR |= 0x20;
@@ -325,22 +325,22 @@ namespace EmbeddedIOServices
             // case 16: //TCB0WO'
             //  break;
             case 19: //TCAWO3`
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x10;
                 _PORTMUX_TCAROUTEA |= 0x8; //set TCA WO4 to PC3
                 _VPORTC_DIR |= 0x08;
                 break;
             case 20: //TCAWO4' or TODO TCB1WO'
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x20;
                 _PORTMUX_TCAROUTEA |= 0x10; //set TCA WO4 to PC4
                 _VPORTC_DIR |= 0x10;
                 break;
             case 21: //TCAWO5'
-                SetupTCADiv8Bit(frequency);
-                WriteFrequencyAndPulseWidth(pin, frequency, pulseWidth);
+                SetupTCADiv8Bit(periodSeconds);
+                WritePeriodAndPulseWidth(pin, periodSeconds, pulseWidth);
                 _TCA_CTRLB = _TCA_CTRLB | 0x40;
                 _PORTMUX_TCAROUTEA |= 0x20; //set TCA WO5 to PC5
                 _VPORTC_DIR |= 0x20;
@@ -348,9 +348,9 @@ namespace EmbeddedIOServices
         }
     }
 
-    void PwmService_ATTiny427Expander::ReadFrequencyAndPulseWidth(pwmpin_t pin, float& frequency, float& pulseWidth)
+    void PwmService_ATTiny427Expander::ReadPeriodAndPulseWidth(pwmpin_t pin, float& periodSeconds, float& pulseWidth)
     {
-        frequency = 0.0f;
+        periodSeconds = 0.0f;
         pulseWidth = 0.0f;
         if (pin == 0xFFFF) return;
         bool high = false;
@@ -379,28 +379,27 @@ namespace EmbeddedIOServices
             : static_cast<uint16_t>(_TCA_PERBUFL) | (static_cast<uint16_t>(_TCA_PERBUFH) << 8);
         const uint16_t pulse = _TCA_CTRLD == 1 ? (high ? upper : low) : low | (upper << 8);
         if (period == 0) return;
-        frequency = 1.0f / (period * tick);
+        periodSeconds = period * tick;
         pulseWidth = pulse * tick;
     }
 	
-	void PwmService_ATTiny427Expander::WriteFrequencyAndPulseWidth(pwmpin_t pin, float frequency, float pulseWidth)
+	void PwmService_ATTiny427Expander::WritePeriodAndPulseWidth(pwmpin_t pin, float periodSeconds, float pulseWidth)
 	{
-        if (!IsValidOutput(frequency, pulseWidth)) return;
-        const float periodSeconds = 1.0f / frequency;
+        if (!IsValidOutput(periodSeconds, pulseWidth)) return;
 		if (pin == 0xFFFF)
 			return;
 
-        // Frequency can change after initialization. Re-select the prescaler
+        // Period can change after initialization. Re-select the prescaler
         // for the current timer mode before converting seconds to counts.
         if (_TCA_CTRLD == 1)
         {
-            if (frequency < 20000000.0f / (1024.0f * 255.0f)) return;
-            SetupTCADiv8Bit(frequency);
+            if (periodSeconds > (1024.0f * 255.0f) / 20000000.0f) return;
+            SetupTCADiv8Bit(periodSeconds);
         }
         else
         {
-            if (frequency < 20000000.0f / (1024.0f * 65535.0f)) return;
-            SetupTCADiv16Bit(frequency);
+            if (periodSeconds > (1024.0f * 65535.0f) / 20000000.0f) return;
+            SetupTCADiv16Bit(periodSeconds);
         }
 
 		uint16_t divCurrent = 1;
