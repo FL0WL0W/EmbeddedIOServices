@@ -123,7 +123,7 @@ namespace EmbeddedIOServices
         _poller->SetEnabled(true);
 	}
 	
-	float AnalogService_ATTiny427Expander::ReadPin(analogpin_t pin)
+	float AnalogService_ATTiny427Expander::Read(analogpin_t pin)
 	{
         const AnalogChannel_ATTiny427Expander analogChannel = PinToAnalogChannel(pin);
         if(analogChannel == -1)

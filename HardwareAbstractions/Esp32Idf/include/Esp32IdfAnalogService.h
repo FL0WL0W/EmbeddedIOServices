@@ -11,7 +11,7 @@ namespace Esp32
 	public:
 		Esp32IdfAnalogService();
 		void InitPin(uint16_t pin);
-		float ReadPin(uint16_t pin);
+		float Read(uint16_t pin);
 	};
 }
 

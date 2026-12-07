@@ -23,14 +23,14 @@ namespace EmbeddedIOServices
 		 * @param pin the pin number to be read. Pin number 0xFFFF is considered a null pin
 		 * @return boolean value of the pin state
 		 */
-		virtual bool ReadPin(digitalpin_t pin) = 0;
+		virtual bool Read(digitalpin_t pin) = 0;
 
 		/**
 		 * @brief This method writes the digital state to the specified pin.
 		 * @param pin the pin number to be written. Pin number 0xFFFF is considered a null pin
 		 * @param value boolean value of the pin state
 		 */
-		virtual void WritePin(digitalpin_t pin, bool value) = 0;
+		virtual void Write(digitalpin_t pin, bool value) = 0;
 
 		/**
 		 * @brief This method attaches a callback as an interrupt to the specified pin.

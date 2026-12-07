@@ -73,7 +73,7 @@ namespace MPC5xxx
 		(void)pin;
 	}
 
-	float MPC5xxxAnalogService::ReadPin(EmbeddedIOServices::analogpin_t pin)
+	float MPC5xxxAnalogService::Read(EmbeddedIOServices::analogpin_t pin)
 	{
 		if (!IsValidPin(pin))
 			return 0.0F;

@@ -33,7 +33,7 @@ namespace Esp32
 		}
 	}
 	
-	bool IRAM_ATTR Esp32IdfDigitalService::ReadPin(uint16_t pin)
+	bool IRAM_ATTR Esp32IdfDigitalService::Read(uint16_t pin)
 	{
 		if (pin == 0xFFFF)
 			return false;
@@ -41,7 +41,7 @@ namespace Esp32
 		return gpio_ll_get_level(hal.dev, static_cast<gpio_num_t>(pin)) == 1;
 	}
 	
-	void IRAM_ATTR Esp32IdfDigitalService::WritePin(uint16_t pin, bool value)
+	void IRAM_ATTR Esp32IdfDigitalService::Write(uint16_t pin, bool value)
 	{
 		if (pin == 0xFFFF)
 			return;

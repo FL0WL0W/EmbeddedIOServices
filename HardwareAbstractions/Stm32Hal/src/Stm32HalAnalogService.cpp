@@ -170,7 +170,7 @@ defined(ADC4_IN15_PIN)
 		HAL_GPIO_Init(PinToGPIO(pin), &GPIO_InitStruct);
 	}
 	
-	float Stm32HalAnalogService::ReadPin(uint16_t pin)
+	float Stm32HalAnalogService::Read(uint16_t pin)
 	{
 		float adcConversionValue = 1;
   		ADC_ChannelConfTypeDef sConfig = {0};

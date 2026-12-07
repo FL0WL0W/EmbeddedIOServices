@@ -7,11 +7,11 @@ namespace EmbeddedIOServices
 	{
 		
 	}
-	bool DigitalService::ReadPin(digitalpin_t pin)
+	bool DigitalService::Read(digitalpin_t pin)
 	{
 		
 	}
-	void DigitalService::WritePin(digitalpin_t pin, bool value)
+	void DigitalService::Write(digitalpin_t pin, bool value)
 	{
 		
 	}

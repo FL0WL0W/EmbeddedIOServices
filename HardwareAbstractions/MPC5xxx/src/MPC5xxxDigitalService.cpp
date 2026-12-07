@@ -291,7 +291,7 @@ namespace MPC5xxx
 		SIU.PCR[pin].B.IBE = direction == EmbeddedIOServices::In;
 	}
 
-	bool MPC5xxxDigitalService::ReadPin(EmbeddedIOServices::digitalpin_t pin)
+	bool MPC5xxxDigitalService::Read(EmbeddedIOServices::digitalpin_t pin)
 	{
 		if (!IsPinInRange(pin)) return false;
 #if defined(MPC5674F)
@@ -301,7 +301,7 @@ namespace MPC5xxx
 #endif
 	}
 
-	void MPC5xxxDigitalService::WritePin(EmbeddedIOServices::digitalpin_t pin, bool value)
+	void MPC5xxxDigitalService::Write(EmbeddedIOServices::digitalpin_t pin, bool value)
 	{
 		if (IsPinInRange(pin)) SIU.GPDO[pin].R = value ? 1U : 0U;
 	}

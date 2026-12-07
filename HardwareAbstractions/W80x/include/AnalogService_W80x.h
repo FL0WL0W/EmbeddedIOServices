@@ -11,7 +11,7 @@ namespace EmbeddedIOServices
 		ADC_HandleTypeDef _hadc;
 	public:
 		void InitPin(analogpin_t pin);
-		float ReadPin(analogpin_t pin);
+		float Read(analogpin_t pin);
 
 		static inline uint32_t PinToChannel(analogpin_t pin)
 		{

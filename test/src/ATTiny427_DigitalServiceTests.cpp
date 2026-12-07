@@ -156,17 +156,17 @@ namespace ATTiny427_DigitalServiceTests
         ASSERT_EQ(size, idx) << "Expected transmit data for InitPin";
     }
 
-    TEST_P(ATTiny427_DigitalServiceTest, WhenReadPinBeforeInit_ThenReturnsZero)
+    TEST_P(ATTiny427_DigitalServiceTest, WhenReadBeforeInit_ThenReturnsZero)
     {
         SCOPED_TRACE(testing::Message() << "Pin: " << testCase.pin << ", CommType: " << testCase.commType);
 
         // Don't initialize, just read
-        bool value = digitalService->ReadPin(testCase.pin);
+        bool value = digitalService->Read(testCase.pin);
         
         ASSERT_FALSE(value) << "Reading uninitialized pin should return false";
     }
 
-    TEST_P(ATTiny427_DigitalServiceTest, WhenWritePin_ThenRegisterWrittenCorrectly)
+    TEST_P(ATTiny427_DigitalServiceTest, WhenWrite_ThenRegisterWrittenCorrectly)
     {
         SCOPED_TRACE(testing::Message() << "Pin: " << testCase.pin << ", CommType: " << testCase.commType);
 
@@ -175,7 +175,7 @@ namespace ATTiny427_DigitalServiceTests
         expanderService->Transmit(transmitBuffer);
 
         // Write to the pin
-        digitalService->WritePin(testCase.pin, true);
+        digitalService->Write(testCase.pin, true);
         const size_t size = expanderService->Transmit(transmitBuffer);
         
         // Should transmit a write command
@@ -194,7 +194,7 @@ namespace ATTiny427_DigitalServiceTests
         ASSERT_EQ(size, idx) << "Expected transmit data for InitPin Output";
     }
 
-    TEST_P(ATTiny427_DigitalServiceTest, WhenWritePinMultipleTimes_ThenAllValuesTransmitted)
+    TEST_P(ATTiny427_DigitalServiceTest, WhenWriteMultipleTimes_ThenAllValuesTransmitted)
     {
         SCOPED_TRACE(testing::Message() << "Pin: " << testCase.pin << ", CommType: " << testCase.commType);
 
@@ -203,11 +203,11 @@ namespace ATTiny427_DigitalServiceTests
         expanderService->Transmit(transmitBuffer);
 
         // Write multiple times
-        digitalService->WritePin(testCase.pin, true);
+        digitalService->Write(testCase.pin, true);
         
-        digitalService->WritePin(testCase.pin, false);
+        digitalService->Write(testCase.pin, false);
         
-        digitalService->WritePin(testCase.pin, true);
+        digitalService->Write(testCase.pin, true);
         size_t size = expanderService->Transmit(transmitBuffer);
 
         // Should transmit a write command
@@ -333,7 +333,7 @@ namespace ATTiny427_DigitalServiceTests
     {
         SCOPED_TRACE(testing::Message() << "CommType: " << testCase.commType);
 
-        bool value = digitalService->ReadPin(0xFFFF);
+        bool value = digitalService->Read(0xFFFF);
         ASSERT_FALSE(value) << "Reading invalid pin should return false";
     }
 
@@ -341,7 +341,7 @@ namespace ATTiny427_DigitalServiceTests
     {
         SCOPED_TRACE(testing::Message() << "CommType: " << testCase.commType);
 
-        ASSERT_NO_THROW(digitalService->WritePin(0xFFFF, true));
-        ASSERT_NO_THROW(digitalService->WritePin(0xFFFF, false));
+        ASSERT_NO_THROW(digitalService->Write(0xFFFF, true));
+        ASSERT_NO_THROW(digitalService->Write(0xFFFF, false));
     }
 }

@@ -28,14 +28,14 @@ namespace EmbeddedIOServices
 		GPIOx->PULLUP_EN |= GPIOPin;
 		GPIOx->PULLDOWN_EN &= ~GPIOPin;
 	}
-	bool DigitalService_W80x::ReadPin(digitalpin_t pin)
+	bool DigitalService_W80x::Read(digitalpin_t pin)
 	{
 		GPIO_TypeDef *GPIOx = pin > 31? GPIOB : GPIOA;
 		const GPIOPin_W80x GPIOPin = PinToGPIOPin(pin);
 		
 		return (GPIOx->DATA & GPIOPin) != 0;
 	}
-	void DigitalService_W80x::WritePin(digitalpin_t pin, bool value)
+	void DigitalService_W80x::Write(digitalpin_t pin, bool value)
 	{
 		GPIO_TypeDef *GPIOx = pin > 31? GPIOB : GPIOA;
 		const GPIOPin_W80x GPIOPin = PinToGPIOPin(pin);

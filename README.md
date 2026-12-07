@@ -6,13 +6,13 @@ This is a unit tested hardware abstraction for embedded systems. The timer servi
   <li>IAnalogService</li>
   <ul>
     <li>InitPin(uint16 pin)</li>
-    <li>ReadPin(uint16 pin)</li>
+    <li>Read(uint16 pin)</li>
   </ul>
   <li>IDigitalService</li>
   <ul>
     <li>InitPin(uint16 pin, PinDirection direction)</li>
-    <li>ReadPin(uint16 pin)</li>
-    <li>WritePin(uint16 pin, bool value)</li>
+    <li>Read(uint16 pin)</li>
+    <li>Write(uint16 pin, bool value)</li>
     <li>ScheduleRecurringInterrupt(uint16 pin, CallBack callBack)
     <li>ScheduleNextInterrupt(uint16 pin, CallBack callBack)
   </ul>

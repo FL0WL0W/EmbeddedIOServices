@@ -8,7 +8,7 @@ namespace EmbeddedIOServices
 
 	}
 	
-	float AnalogService::ReadPin(analogpin_t pin)
+	float AnalogService::Read(analogpin_t pin)
 	{
 
 	}

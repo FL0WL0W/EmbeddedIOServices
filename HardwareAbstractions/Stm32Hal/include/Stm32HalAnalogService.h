@@ -93,7 +93,7 @@ defined(ADC4_IN15_PIN)
 	public:
 		Stm32HalAnalogService();
 		void InitPin(uint16_t pin);
-		float ReadPin(uint16_t pin);
+		float Read(uint16_t pin);
 	};
 }
 #endif

@@ -38,7 +38,7 @@ namespace EmbeddedIOServices
 		AnalogService_ATTiny427Expander(ATTiny427_ExpanderService *aTTiny427ExpanderService, uint8_t accumulate);
 		~AnalogService_ATTiny427Expander();
 		void InitPin(analogpin_t pin);
-		float ReadPin(analogpin_t pin);
+		float Read(analogpin_t pin);
 
 		static inline AnalogChannel_ATTiny427Expander PinToAnalogChannel(analogpin_t pin)
 		{

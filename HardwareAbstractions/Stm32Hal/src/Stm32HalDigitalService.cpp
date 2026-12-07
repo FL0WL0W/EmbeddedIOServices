@@ -20,7 +20,7 @@ namespace Stm32
 		HAL_GPIO_Init(PinToGPIO(pin), &GPIO_InitStruct);
 	}
 	
-	bool Stm32HalDigitalService::ReadPin(uint16_t pin)
+	bool Stm32HalDigitalService::Read(uint16_t pin)
 	{
 		if (pin == 0xFFFF)
 			return false;
@@ -28,12 +28,12 @@ namespace Stm32
 		return HAL_GPIO_ReadPin(PinToGPIO(pin), PinToGPIO_Pin(pin)) == GPIO_PIN_SET;
 	}
 	
-	void Stm32HalDigitalService::WritePin(uint16_t pin, bool value)
+	void Stm32HalDigitalService::Write(uint16_t pin, bool value)
 	{
 		if (pin == 0xFFFF)
 			return;
 		
-  		HAL_GPIO_WritePin(PinToGPIO(pin), PinToGPIO_Pin(pin), value? GPIO_PIN_SET : GPIO_PIN_RESET);
+		HAL_GPIO_WritePin(PinToGPIO(pin), PinToGPIO_Pin(pin), value? GPIO_PIN_SET : GPIO_PIN_RESET);
 	}
 
 	void Stm32HalDigitalService::AttachInterrupt(uint16_t pin, callback_t callBack)

@@ -8,7 +8,7 @@ namespace EmbeddedIOServices
 	{
 	public:
 		void InitPin(analogpin_t pin);
-		float ReadPin(analogpin_t pin);
+		float Read(analogpin_t pin);
 	};
 }
 #endif

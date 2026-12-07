@@ -20,7 +20,7 @@ namespace EmbeddedIOServices
 		 * @param pin the pin number to be read. Pin number 0xFFFF is considered a null pin
 		 * @return float value of the voltage
 		 */
-		virtual float ReadPin(analogpin_t pin) = 0;
+		virtual float Read(analogpin_t pin) = 0;
 	};
 }
 #endif

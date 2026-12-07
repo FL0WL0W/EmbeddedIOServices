@@ -459,12 +459,12 @@ namespace ATTiny427_AnalogServiceTests
         ASSERT_EQ(idx, secondSize);
     }
 
-    TEST_P(ATTiny427_AnalogServiceTest, WhenReadPinBeforeInit_ThenReturnsZero)
+    TEST_P(ATTiny427_AnalogServiceTest, WhenReadBeforeInit_ThenReturnsZero)
     {
         SCOPED_TRACE(testing::Message() << "Pin: " << testCase.pin << ", CommType: " << testCase.commType);
 
         // Don't initialize, just read
-        float value = analogService->ReadPin(testCase.pin);
+        float value = analogService->Read(testCase.pin);
         
         ASSERT_EQ(value, 0.0f) << "Reading uninitialized pin should return 0";
     }
@@ -477,12 +477,12 @@ namespace ATTiny427_AnalogServiceTests
         
         for(auto invalidPin : invalidPins)
         {
-            float value = analogService->ReadPin(invalidPin);
+            float value = analogService->Read(invalidPin);
             ASSERT_EQ(value, 0.0f) << "Reading invalid pin " << invalidPin << " should return 0";
         }
     }
 
-    TEST_P(ATTiny427_AnalogServiceTest, WhenReadPinAfterInit_ThenValueReadableAndCorrect)
+    TEST_P(ATTiny427_AnalogServiceTest, WhenReadAfterInit_ThenValueReadableAndCorrect)
     {
         SCOPED_TRACE(testing::Message() << "Pin: " << testCase.pin << ", CommType: " << testCase.commType);
 
@@ -541,7 +541,7 @@ namespace ATTiny427_AnalogServiceTests
         expanderService->Receive(transmitBuffer,idx); // Simulate receiving data to set data valid
 
         // After init, reading should not crash and return a value
-        float value = analogService->ReadPin(testCase.pin);
+        float value = analogService->Read(testCase.pin);
         
         ASSERT_NEAR(value, 2.5f, 5.0f / (4095.0f * (testCase.accumulate + 1))) << "Reading initialized pin should return correct voltage value";
     }

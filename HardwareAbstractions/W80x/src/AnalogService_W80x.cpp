@@ -15,7 +15,7 @@ namespace EmbeddedIOServices
 		HAL_ADC_Init(&_hadc);
 	}
 	
-	float AnalogService_W80x::ReadPin(analogpin_t pin)
+	float AnalogService_W80x::Read(analogpin_t pin)
 	{
 		_hadc.Init.channel = PinToChannel(pin);
 		return 0.001f * HAL_ADC_GET_INPUT_VOLTAGE(&_hadc);

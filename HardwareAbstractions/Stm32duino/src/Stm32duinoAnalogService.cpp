@@ -12,7 +12,7 @@ namespace Stm32
     pinMode(pin, INPUT);
 	}
 	
-	float Stm32duinoAnalogService::ReadPin(uint16_t pin)
+	float Stm32duinoAnalogService::Read(uint16_t pin)
 	{
 		return analogRead(pin) * ADC_VOLTAGE_CONVERSION_CONSTANT;
 	}

@@ -14,7 +14,7 @@ namespace Stm32
 		pinMode(pin, OUTPUT);
 	}
 	
-	bool Stm32duinoDigitalService::ReadPin(uint16_t pin)
+	bool Stm32duinoDigitalService::Read(uint16_t pin)
 	{
 		if (pin == 0xFFFF)
 			return false;
@@ -22,7 +22,7 @@ namespace Stm32
 		return digitalRead(pin);
 	}
 	
-	void Stm32duinoDigitalService::WritePin(uint16_t pin, bool value)
+	void Stm32duinoDigitalService::Write(uint16_t pin, bool value)
 	{
 		if (pin == 0xFFFF)
 			return;

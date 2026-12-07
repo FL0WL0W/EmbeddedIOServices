@@ -25,7 +25,7 @@ namespace MPC5xxx
 			float referenceVoltage = 5.0F);
 
 		void InitPin(EmbeddedIOServices::analogpin_t pin) override;
-		float ReadPin(EmbeddedIOServices::analogpin_t pin) override;
+		float Read(EmbeddedIOServices::analogpin_t pin) override;
 
 	private:
 		enum class ADCConverter : uint8_t

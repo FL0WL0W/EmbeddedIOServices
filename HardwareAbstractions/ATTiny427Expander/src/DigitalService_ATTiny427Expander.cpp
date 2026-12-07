@@ -146,7 +146,7 @@ namespace EmbeddedIOServices
 			}
 		}
 	}
-	bool DigitalService_ATTiny427Expander::ReadPin(digitalpin_t pin)
+	bool DigitalService_ATTiny427Expander::Read(digitalpin_t pin)
 	{
 		const DigitalPort_ATTiny427Expander DigitalPort = PinToDigitalPort(pin);
 		const DigitalPin_ATTiny427Expander DigitalPin = PinToDigitalPin(pin);
@@ -162,7 +162,7 @@ namespace EmbeddedIOServices
 				return false;
 		}
 	}
-	void DigitalService_ATTiny427Expander::WritePin(digitalpin_t pin, bool value)
+	void DigitalService_ATTiny427Expander::Write(digitalpin_t pin, bool value)
 	{
 		const DigitalPort_ATTiny427Expander DigitalPort = PinToDigitalPort(pin);
 		const DigitalPin_ATTiny427Expander DigitalPin = PinToDigitalPin(pin);

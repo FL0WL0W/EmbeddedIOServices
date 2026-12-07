@@ -11,7 +11,7 @@ namespace Stm32
 	{
 	public:
 		void InitPin(uint16_t pin);
-		float ReadPin(uint16_t pin);
+		float Read(uint16_t pin);
 	};
 }
 

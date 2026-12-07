@@ -15,8 +15,8 @@ namespace Esp32
 		static gpio_hal_context_t hal;
 	public:
 		void InitPin(uint16_t pin, EmbeddedIOServices::PinDirection direction);
-		bool ReadPin(uint16_t pin);
-		void WritePin(uint16_t pin, bool value);
+		bool Read(uint16_t pin);
+		void Write(uint16_t pin, bool value);
 		void AttachInterrupt(uint16_t pin, EmbeddedIOServices::callback_t);
 		void DetachInterrupt(uint16_t pin);
 

@@ -15,14 +15,14 @@ namespace MPC5xxx
 		/**
 		 * @param interruptPriority INTC priority used by attached SIU/eTPU
 		 * interrupts. Zero leaves the sources unavailable to the CPU so pins may
-		 * instead be sampled with ReadPin().
+		 * instead be sampled with Read().
 		 */
 		explicit MPC5xxxDigitalService(std::uint8_t interruptPriority);
 
 		void InitPin(EmbeddedIOServices::digitalpin_t pin,
 			EmbeddedIOServices::PinDirection direction) override;
-		bool ReadPin(EmbeddedIOServices::digitalpin_t pin) override;
-		void WritePin(EmbeddedIOServices::digitalpin_t pin, bool value) override;
+		bool Read(EmbeddedIOServices::digitalpin_t pin) override;
+		void Write(EmbeddedIOServices::digitalpin_t pin, bool value) override;
 
 		void AttachInterrupt(EmbeddedIOServices::digitalpin_t pin,
 			EmbeddedIOServices::callback_t callBack) override;
