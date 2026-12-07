@@ -64,5 +64,61 @@ This is a unit tested hardware abstraction for embedded systems. The timer servi
   <li>Full Stm32 Line, just add Stm32HalConf.h</li>
   <li>W806 and W801</li>
   <li>ESP32</li>
+  <li>MPX5xxx</li>
+  <li>MPC5xx</li>
 </ul>
   
+
+## Service routers
+
+`DigitalServiceRouter<Mapper>`, `AnalogServiceRouter<Mapper>`, and
+`PwmServiceRouter<Mapper>` implement the corresponding service interfaces.
+They accept a mapping callable by value. A mapper returns `PinRoute<Service>`
+containing a non-owning service pointer and that service's pin number:
+
+```cpp
+#include "PwmServiceRouter.h"
+using namespace EmbeddedIOServices;
+
+// mcuPwm and expanderPwm are existing IPwmService implementations.
+PwmServiceRouter pwm([&](pwmpin_t pin) -> PinRoute<IPwmService> {
+    switch (pin) {
+        case 215: return {&mcuPwm, 202};
+        case 310: return {&expanderPwm, 4};
+        default: return {};
+    }
+});
+pwm.InitOutput(215, 0.001f, 0.00025f);
+pwm.WriteDuty(215, 0.5f); // Calls mcuPwm.WriteDuty(202, 0.5f).
+```
+
+A mapper may instead accept `(uint16_t pin, PinAccess access)`. Access is `Input`
+for input initialization and digital interrupts, `Output` for output
+initialization/writes, and `Read` for all reads (including output readback). This
+allows separate feedback and control routing:
+
+```cpp
+DigitalServiceRouter digital(
+    [&](digitalpin_t pin, PinAccess access) -> PinRoute<IDigitalService> {
+        if (pin == 147) {
+            if (access == PinAccess::Output) return {&mcuDigital, 196};
+            return {&mcuDigital, 190};
+        }
+        return {};
+    });
+```
+
+The router keeps no per-pin direction state. If initialization and read routing
+are different, the mapper must select the intended readback/feedback service.
+The router owns its mapper by value. Target services and any state referenced by
+the mapper must outlive the router. A null service or translated pin
+`0xFFFF` means unmapped. Reads then return false/zero and combined PWM reads clear
+both outputs; writes, initialization, and interrupts do nothing. Public pin
+`0xFFFF` bypasses the mapper entirely.
+
+These C++17 templates allocate no memory or lookup tables. A switch, arithmetic
+mapping, or constant table can be supplied by the caller. Empty mappers use
+empty-base storage; stateful mappers store only their own state. Each call maps
+once and forwards the same virtual method to the target service. In particular,
+PWM helpers are all overridden by the router so optimized hardware methods are
+preserved, and fallback calculations execute on the target service.
