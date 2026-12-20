@@ -201,6 +201,36 @@ namespace UnitTests
         }
     }
 
+    TEST_F(CommunicationService_ISOTPTests, ReceiveFlowControlLimitsConsecutiveFrameBursts)
+    {
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
+        service.SetReceiveFlowControl(2, 1);
+        std::vector<uint8_t> received;
+        service.RegisterReceiveCallBack([&received](ICommunicationService *, const void *data, size_t length) {
+            const auto bytes = static_cast<const uint8_t *>(data);
+            received.assign(bytes, bytes + length);
+            return length;
+        });
+        unsigned flowControls = 0;
+        EXPECT_CALL(_canService, Send(_transmitId, _, 3, _))
+            .Times(2)
+            .WillRepeatedly([&](CANIdentifier_t, CANData_t data, uint8_t, can_send_completion_callback_t) {
+                EXPECT_EQ(0x30, data.Data[0]);
+                EXPECT_EQ(2, data.Data[1]);
+                EXPECT_EQ(1, data.Data[2]);
+                ++flowControls;
+            });
+        _canService.Receive(_listenId, {0x10, 0x1B, 0, 1, 2, 3, 4, 5}, 8);
+        EXPECT_EQ(1u, flowControls);
+        _canService.Receive(_listenId, {0x21, 6, 7, 8, 9, 10, 11, 12}, 8);
+        EXPECT_EQ(1u, flowControls);
+        _canService.Receive(_listenId, {0x22, 13, 14, 15, 16, 17, 18, 19}, 8);
+        EXPECT_EQ(2u, flowControls);
+        _canService.Receive(_listenId, {0x23, 20, 21, 22, 23, 24, 25, 26}, 8);
+        ASSERT_EQ(27u, received.size());
+        for (size_t i = 0; i < received.size(); ++i) EXPECT_EQ(i, received[i]);
+    }
+
     TEST_F(CommunicationService_ISOTPTests, AbortsMultiFrameSendOnFlowControlOverflow)
     {
         CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);

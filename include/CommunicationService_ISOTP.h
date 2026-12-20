@@ -18,6 +18,7 @@ namespace EmbeddedIOServices
             size_t ExpectedLength = 0;
             can_receive_callback_id_t CallbackID;
             uint8_t NextSequenceNumber = 1;
+            uint8_t FramesRemainingInBlock = 0;
             bool Active = false;
         };
 
@@ -38,8 +39,11 @@ namespace EmbeddedIOServices
         ITimerService * const _timerService;
         const tick_t _timeoutTicks;
         ReceiveState _receiveState;
+        uint8_t _receiveBlockSize = 0;
+        uint8_t _receiveSeparationTime = 0;
         SendState _sendState;
 
+        void SendReceiveFlowControl();
         void ReceiveFrame(can_send_callback_t sendCallback, const CANData_t data, uint8_t dataLength);
 		void SendNextConsecutiveFrame();
 		void HandleTransmitComplete();
@@ -50,6 +54,12 @@ namespace EmbeddedIOServices
         ~CommunicationService_ISOTP() override;
         void Send(const void *data, size_t length);
         bool Ready() override;
+        // Limit the peer's consecutive-frame burst; zero retains unlimited flow.
+        void SetReceiveFlowControl(uint8_t blockSize, uint8_t separationTime = 0)
+        {
+            _receiveBlockSize = blockSize;
+            _receiveSeparationTime = separationTime;
+        }
 	};
 }
 #endif

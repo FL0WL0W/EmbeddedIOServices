@@ -155,6 +155,16 @@ namespace EmbeddedIOServices
         SendNextConsecutiveFrame();
     }
 
+    void CommunicationService_ISOTP::SendReceiveFlowControl()
+    {
+        CANData_t flowControlFrame{};
+        flowControlFrame.Data[0] = ISOTP_FLOW_CONTROL | ISOTP_FLOW_STATUS_CONTINUE_TO_SEND;
+        flowControlFrame.Data[1] = _receiveBlockSize;
+        flowControlFrame.Data[2] = _receiveSeparationTime;
+        _receiveState.FramesRemainingInBlock = _receiveBlockSize;
+        _canService->Send(TransmitId, flowControlFrame, 3);
+    }
+
     void CommunicationService_ISOTP::ReceiveFrame(can_send_callback_t sendCallback, const CANData_t data, uint8_t dataLength)
     {
         if(dataLength == 0)
@@ -202,12 +212,7 @@ namespace EmbeddedIOServices
                 const size_t bytesInFrame = std::min(static_cast<size_t>(dataLength - 2), std::min(payloadLength, static_cast<size_t>(ISOTP_FIRST_FRAME_PAYLOAD_LENGTH)));
                 _receiveState.Buffer.insert(_receiveState.Buffer.end(), &data.Data[2], &data.Data[2] + bytesInFrame);
 
-                CANData_t flowControlFrame;
-                Clear(flowControlFrame);
-                flowControlFrame.Data[0] = ISOTP_FLOW_CONTROL | ISOTP_FLOW_STATUS_CONTINUE_TO_SEND;
-                flowControlFrame.Data[1] = 0; // block size: send all
-                flowControlFrame.Data[2] = 0; // STmin: no separation time
-                _canService->Send(TransmitId, flowControlFrame, 3);
+                SendReceiveFlowControl();
 
                 if(_receiveState.Buffer.size() >= _receiveState.ExpectedLength)
                 {
@@ -241,6 +246,10 @@ namespace EmbeddedIOServices
                 {
                     _receiveState.Active = false;
                     Receive(_receiveState.Buffer.data(), _receiveState.ExpectedLength);
+                }
+                else if (_receiveBlockSize && --_receiveState.FramesRemainingInBlock == 0)
+                {
+                    SendReceiveFlowControl();
                 }
                 return;
             }
