@@ -207,6 +207,7 @@ namespace EmbeddedIOServices
                 _receiveState.Buffer.reserve(payloadLength);
                 _receiveState.ExpectedLength = payloadLength;
                 _receiveState.NextSequenceNumber = 1;
+                _receiveState.LastConsecutiveFrameLength = 0;
                 _receiveState.Active = true;
 
                 const size_t bytesInFrame = std::min(static_cast<size_t>(dataLength - 2), std::min(payloadLength, static_cast<size_t>(ISOTP_FIRST_FRAME_PAYLOAD_LENGTH)));
@@ -230,10 +231,25 @@ namespace EmbeddedIOServices
                 }
 
                 const uint8_t sequenceNumber = data.Data[0] & 0x0F;
-                if(!_receiveState.Active || sequenceNumber != _receiveState.NextSequenceNumber)
+                if(!_receiveState.Active)
                 {
+                    return;
+                }
+                if(sequenceNumber != _receiveState.NextSequenceNumber)
+                {
+                    if (_receiveDuplicateTolerance &&
+                        dataLength == _receiveState.LastConsecutiveFrameLength &&
+                        std::memcmp(data.Data, _receiveState.LastConsecutiveFrame.Data, dataLength) == 0)
+                    {
+                        return;
+                    }
                     _receiveState.Active = false;
                     return;
+                }
+                if (_receiveDuplicateTolerance)
+                {
+                    _receiveState.LastConsecutiveFrame = data;
+                    _receiveState.LastConsecutiveFrameLength = dataLength;
                 }
 
                 const size_t remaining = _receiveState.ExpectedLength - _receiveState.Buffer.size();

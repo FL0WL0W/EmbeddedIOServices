@@ -231,6 +231,50 @@ namespace UnitTests
         for (size_t i = 0; i < received.size(); ++i) EXPECT_EQ(i, received[i]);
     }
 
+    TEST_F(CommunicationService_ISOTPTests, IgnoresExactDuplicateConsecutiveFramesOnlyWhenEnabled)
+    {
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
+        service.SetReceiveFlowControl(2);
+        service.SetReceiveDuplicateTolerance(true);
+        std::vector<uint8_t> received;
+        service.RegisterReceiveCallBack([&received](ICommunicationService *, const void *data, size_t length) {
+            const auto bytes = static_cast<const uint8_t *>(data);
+            received.assign(bytes, bytes + length);
+            return length;
+        });
+
+        EXPECT_CALL(_canService, Send(_transmitId, _, 3, _)).Times(2);
+        const CANData_t first{0x10, 0x1B, 0, 1, 2, 3, 4, 5};
+        const CANData_t cf1{0x21, 6, 7, 8, 9, 10, 11, 12};
+        const CANData_t cf2{0x22, 13, 14, 15, 16, 17, 18, 19};
+        const CANData_t cf3{0x23, 20, 21, 22, 23, 24, 25, 26};
+        _canService.Receive(_listenId, first, 8);
+        _canService.Receive(_listenId, cf1, 8);
+        _canService.Receive(_listenId, cf1, 8);
+        _canService.Receive(_listenId, cf2, 8);
+        for (int i = 0; i < 8; ++i) _canService.Receive(_listenId, cf2, 8);
+        _canService.Receive(_listenId, cf3, 8);
+        ASSERT_EQ(27u, received.size());
+        for (size_t i = 0; i < received.size(); ++i) EXPECT_EQ(i, received[i]);
+    }
+
+    TEST_F(CommunicationService_ISOTPTests, RejectsAlteredDuplicateConsecutiveFrame)
+    {
+        CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);
+        service.SetReceiveDuplicateTolerance(true);
+        bool received = false;
+        service.RegisterReceiveCallBack([&](ICommunicationService *, const void *, size_t length) {
+            received = true;
+            return length;
+        });
+        EXPECT_CALL(_canService, Send(_transmitId, _, 3, _)).Times(1);
+        _canService.Receive(_listenId, {0x10, 0x14, 0, 1, 2, 3, 4, 5}, 8);
+        _canService.Receive(_listenId, {0x21, 6, 7, 8, 9, 10, 11, 12}, 8);
+        _canService.Receive(_listenId, {0x21, 6, 7, 8, 9, 10, 11, 99}, 8);
+        _canService.Receive(_listenId, {0x22, 13, 14, 15, 16, 17, 18, 19}, 8);
+        EXPECT_FALSE(received);
+    }
+
     TEST_F(CommunicationService_ISOTPTests, AbortsMultiFrameSendOnFlowControlOverflow)
     {
         CommunicationService_ISOTP service(&_canService, &_timerService, _listenId, _transmitId);

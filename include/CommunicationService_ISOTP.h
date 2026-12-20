@@ -19,6 +19,8 @@ namespace EmbeddedIOServices
             can_receive_callback_id_t CallbackID;
             uint8_t NextSequenceNumber = 1;
             uint8_t FramesRemainingInBlock = 0;
+            CANData_t LastConsecutiveFrame{};
+            uint8_t LastConsecutiveFrameLength = 0;
             bool Active = false;
         };
 
@@ -41,6 +43,7 @@ namespace EmbeddedIOServices
         ReceiveState _receiveState;
         uint8_t _receiveBlockSize = 0;
         uint8_t _receiveSeparationTime = 0;
+        bool _receiveDuplicateTolerance = false;
         SendState _sendState;
 
         void SendReceiveFlowControl();
@@ -60,6 +63,9 @@ namespace EmbeddedIOServices
             _receiveBlockSize = blockSize;
             _receiveSeparationTime = separationTime;
         }
+        // Some CAN adapters deliver a physical retransmission more than once.
+        // Accept only an exact repeat of the immediately preceding CF.
+        void SetReceiveDuplicateTolerance(bool enabled) { _receiveDuplicateTolerance = enabled; }
 	};
 }
 #endif
