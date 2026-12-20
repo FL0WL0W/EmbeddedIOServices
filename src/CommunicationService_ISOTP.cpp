@@ -68,7 +68,9 @@ namespace EmbeddedIOServices
         _sendState.BlockSize = 0;
         _sendState.FramesRemainingInBlock = 0;
         _sendState.WaitingForFlowControl = true;
-        _sendState.FramePending = true;
+        _sendState.FramesPending = 1;
+        _sendState.Window = 1;
+        const uint32_t generation = ++_sendState.Generation;
         _sendState.LastProgressTick = _timerService == nullptr ? 0 : _timerService->GetTick();
         _sendState.Active = true;
 
@@ -81,74 +83,58 @@ namespace EmbeddedIOServices
             TransmitId,
             firstFrame,
             8,
-            [this]() { HandleTransmitComplete(); });
+            [this, generation]() { HandleTransmitComplete(generation); });
     }
 
     void CommunicationService_ISOTP::SendNextConsecutiveFrame()
     {
-        if(!_sendState.Active || _sendState.WaitingForFlowControl ||
-            _sendState.FramePending)
-        {
+        const bool pipelined = _transmitWindow > 1;
+        if (pipelined && _pumpingTransmit)
             return;
-        }
-
-        if(_sendState.Offset >= _sendState.Buffer.size())
+        if (pipelined)
+            _pumpingTransmit = true;
+        while (_sendState.Active && !_sendState.WaitingForFlowControl &&
+               _sendState.FramesPending < _sendState.Window &&
+               _sendState.Offset < _sendState.Buffer.size())
         {
-            _sendState.Active = false;
-            return;
+            CANData_t frame;
+            Clear(frame);
+            const size_t remaining = _sendState.Buffer.size() - _sendState.Offset;
+            const size_t bytesThisFrame = std::min(
+                remaining, static_cast<size_t>(ISOTP_CONSECUTIVE_FRAME_PAYLOAD_LENGTH));
+
+            frame.Data[0] = static_cast<uint8_t>(
+                ISOTP_CONSECUTIVE_FRAME | (_sendState.NextSequenceNumber & 0x0F));
+            std::memcpy(&frame.Data[1], _sendState.Buffer.data() + _sendState.Offset,
+                        bytesThisFrame);
+
+            _sendState.Offset += bytesThisFrame;
+            _sendState.NextSequenceNumber = static_cast<uint8_t>(
+                (_sendState.NextSequenceNumber + 1) & 0x0F);
+            if (_sendState.BlockSize != 0 && --_sendState.FramesRemainingInBlock == 0)
+                _sendState.WaitingForFlowControl = true;
+            ++_sendState.FramesPending;
+            const uint32_t generation = _sendState.Generation;
+            _canService->Send(TransmitId, frame, static_cast<uint8_t>(bytesThisFrame + 1),
+                [this, generation]() { HandleTransmitComplete(generation); });
+            if (!pipelined)
+                return;
         }
-
-        CANData_t frame;
-        Clear(frame);
-        const size_t remaining = _sendState.Buffer.size() - _sendState.Offset;
-        const size_t bytesThisFrame = std::min(
-            remaining,
-            static_cast<size_t>(ISOTP_CONSECUTIVE_FRAME_PAYLOAD_LENGTH));
-
-        frame.Data[0] = static_cast<uint8_t>(
-            ISOTP_CONSECUTIVE_FRAME |
-            (_sendState.NextSequenceNumber & 0x0F));
-        std::memcpy(
-            &frame.Data[1],
-            _sendState.Buffer.data() + _sendState.Offset,
-            bytesThisFrame);
-
-        _sendState.Offset += bytesThisFrame;
-        _sendState.NextSequenceNumber = static_cast<uint8_t>(
-            (_sendState.NextSequenceNumber + 1) & 0x0F);
-        if(_sendState.BlockSize != 0)
-        {
-            --_sendState.FramesRemainingInBlock;
-        }
-        _sendState.FramePending = true;
-
-        _canService->Send(
-            TransmitId,
-            frame,
-            static_cast<uint8_t>(bytesThisFrame + 1),
-            [this]() { HandleTransmitComplete(); });
+        if (pipelined)
+            _pumpingTransmit = false;
     }
 
-    void CommunicationService_ISOTP::HandleTransmitComplete()
+    void CommunicationService_ISOTP::HandleTransmitComplete(uint32_t generation)
     {
-        if(!_sendState.Active)
-        {
+        if (!_sendState.Active || generation != _sendState.Generation ||
+            _sendState.FramesPending == 0)
             return;
-        }
 
         _sendState.LastProgressTick = _timerService == nullptr ? 0 : _timerService->GetTick();
-
-        _sendState.FramePending = false;
-        if(_sendState.Offset >= _sendState.Buffer.size())
+        --_sendState.FramesPending;
+        if (_sendState.Offset >= _sendState.Buffer.size() && _sendState.FramesPending == 0)
         {
             _sendState.Active = false;
-            return;
-        }
-
-        if(_sendState.BlockSize != 0 &&
-            _sendState.FramesRemainingInBlock == 0)
-        {
-            _sendState.WaitingForFlowControl = true;
             return;
         }
 
@@ -293,6 +279,7 @@ namespace EmbeddedIOServices
                     return;
                 }
 
+                _sendState.Window = data.Data[2] == 0 ? _transmitWindow : 1;
                 _sendState.BlockSize = data.Data[1];
                 _sendState.FramesRemainingInBlock = data.Data[1];
                 _sendState.WaitingForFlowControl = false;

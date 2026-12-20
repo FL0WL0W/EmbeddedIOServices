@@ -33,7 +33,9 @@ namespace EmbeddedIOServices
             uint8_t BlockSize = 0;
             uint8_t FramesRemainingInBlock = 0;
             bool WaitingForFlowControl = false;
-            bool FramePending = false;
+            uint8_t FramesPending = 0;
+            uint8_t Window = 1;
+            uint32_t Generation = 0;
             bool Active = false;
         };
 
@@ -44,12 +46,14 @@ namespace EmbeddedIOServices
         uint8_t _receiveBlockSize = 0;
         uint8_t _receiveSeparationTime = 0;
         bool _receiveDuplicateTolerance = false;
+        uint8_t _transmitWindow = 1;
+        bool _pumpingTransmit = false;
         SendState _sendState;
 
         void SendReceiveFlowControl();
         void ReceiveFrame(can_send_callback_t sendCallback, const CANData_t data, uint8_t dataLength);
 		void SendNextConsecutiveFrame();
-		void HandleTransmitComplete();
+		void HandleTransmitComplete(uint32_t generation);
 	public:
         const CANIdentifier_t ListenId;
         const CANIdentifier_t TransmitId;
@@ -63,6 +67,9 @@ namespace EmbeddedIOServices
             _receiveBlockSize = blockSize;
             _receiveSeparationTime = separationTime;
         }
+        // Allow multiple outstanding CAN completions when the peer permits
+        // consecutive frames without a separation time.
+        void SetTransmitWindow(uint8_t frames) { _transmitWindow = frames ? frames : 1; }
         // Some CAN adapters deliver a physical retransmission more than once.
         // Accept only an exact repeat of the immediately preceding CF.
         void SetReceiveDuplicateTolerance(bool enabled) { _receiveDuplicateTolerance = enabled; }
