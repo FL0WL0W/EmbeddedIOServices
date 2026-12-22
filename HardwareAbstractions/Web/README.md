@@ -26,42 +26,17 @@ their byte transport and timer services.
 
 ## USB host and gs_usb CAN adapters
 
-`IUSBService` is the asynchronous platform-independent USB host interface.
+`IUSBHostService` is the asynchronous platform-independent USB host interface.
 A hardware implementation selects and claims a matching bulk interface,
 performs control and bulk transfers, and serializes completion callbacks.
 The host must complete or cancel all outstanding operations before finishing
 `Close`.
 
-`CommunicationService_GSUSB` implements the Candlelight/gs_usb host protocol,
-including bitrate configuration, 16 outstanding receive requests, ordered
-receive dispatch and 10 outstanding writes. It exposes the classic gs_usb
-frame format through `ICommunicationService`. `CANService_GSUSB` converts those
-frames to CAN frames and matches transmit echoes. The CAN service also
-configures the ISO-TP receive burst and transmit window.
+The [GSUSB hardware abstraction](../GSUSB/README.md) uses this interface
+for Candlelight CAN adapters.
 
-For a native platform, construct the protocol driver with an implementation
-of `IUSBService`, then pass it to the CAN service:
-
-```cpp
-CommunicationService_GSUSB gsusb(&usbHost);
-CANService_GSUSB can(&gsusb);
-gsusb.Connect([&](std::string error) {
-    if (!error.empty()) return;
-    gsusb.Configure(500000, false, false, [&](std::string error) {
-        // Use can.GetISOTPService(...) once configuration succeeds.
-    });
-});
-```
-
-The platform implementation, gs_usb byte transport, and CAN service must
-outlive pending operations. Stop CAN consumers, close the USB transport and
-wait for its completion before destroying it.
-
-For the browser, `WebUSBService` (C++) bridges to the generic WebUSB host in
-`src/WebUSBService.js`. Call `BindUSBServices()` after registering the base
-`ICommunicationService` binding. `src/WebGSUSBService.js` adapts the native
-service to the editor's JavaScript communication interface and starts the
-browser permission prompt during user activation. In the same WASM module,
-the CAN service can directly use the native gs_usb transport, avoiding a
-JavaScript round trip for each CAN frame. The JavaScript USB host contains
-only browser device selection, interface claiming and USB transfer calls.
+For the browser, `WebUSBHostService` (C++) bridges to the generic WebUSB host in
+`src/WebUSBHostService.js`. Call `BindUSBHostServices()` to register the USB host
+interface and implementation in the application's WASM module.
+The JavaScript USB host contains browser device selection, interface claiming
+and USB transfer calls.

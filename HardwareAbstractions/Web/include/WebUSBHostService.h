@@ -1,13 +1,13 @@
 #pragma once
-#include "IUSBService.h"
+#include "IUSBHostService.h"
 #include <emscripten/val.h>
 #include <map>
 
 namespace EmbeddedIOServices {
 
-class WebUSBService final : public IUSBService {
+class WebUSBHostService final : public IUSBHostService {
 public:
-    explicit WebUSBService(emscripten::val host) : _host(std::move(host)) {}
+    explicit WebUSBHostService(emscripten::val host) : _host(std::move(host)) {}
     bool Ready() const override;
     void Open(USBDeviceFilter filter, Completion completion) override;
     void ControlIn(USBControlRequest request, size_t length, Completion completion) override;
@@ -24,7 +24,7 @@ private:
     uint32_t Add(Completion completion);
 };
 
-// Called after binding ICommunicationService in the application's module.
-void BindUSBServices();
+// Register the generic USB host interface and WebUSB implementation.
+void BindUSBHostServices();
 
 }

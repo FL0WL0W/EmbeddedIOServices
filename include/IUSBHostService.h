@@ -44,10 +44,10 @@ struct USBTransferResult {
 // Endpoint numbers omit the direction bit. Open selects and claims the
 // matching bulk interface. Close cancels outstanding operations and completes
 // only after their callbacks have run, so clients can then be destroyed.
-class IUSBService {
+class IUSBHostService {
 public:
     using Completion = std::function<void(USBTransferResult)>;
-    virtual ~IUSBService() = default;
+    virtual ~IUSBHostService() = default;
     virtual bool Ready() const = 0;
     virtual void Open(USBDeviceFilter filter, Completion completion) = 0;
     virtual void ControlIn(USBControlRequest request, size_t length, Completion completion) = 0;

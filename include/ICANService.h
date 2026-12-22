@@ -64,7 +64,6 @@ namespace EmbeddedIOServices
 		std::multimap<const can_receive_callback_id_t, can_receive_callback_mask_t> _receiveCallBackMaskMap;
 		can_receive_callback_id_t _nextId = 0;
 		std::vector<CommunicationService_ISOTP*> _isotpServices;
-		virtual void ConfigureISOTPService(CommunicationService_ISOTP &) {}
 		
 	public:
 		virtual ~ICANService();
@@ -122,7 +121,7 @@ namespace EmbeddedIOServices
 		 * @param identifierPair Pair of CAN identifiers for listen and transmit
 		 * @return Aggregate communication service for the requested identifiers
 		 */
-		ICommunicationService *GetISOTPService(const CANIdentifier_t listenId, const CANIdentifier_t transmitId, ITimerService * const timerService = nullptr);
+		virtual ICommunicationService *GetISOTPService(const CANIdentifier_t listenId, const CANIdentifier_t transmitId, ITimerService * const timerService = nullptr);
 
 		/**
 		 * @brief Sends data on the can bus.

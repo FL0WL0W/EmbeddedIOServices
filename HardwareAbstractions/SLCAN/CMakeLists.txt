@@ -1,0 +1,4 @@
+add_library(EmbeddedIOServicesSLCAN STATIC src/CANService_SLCAN.cpp)
+target_include_directories(EmbeddedIOServicesSLCAN PUBLIC include)
+target_link_libraries(EmbeddedIOServicesSLCAN PUBLIC EmbeddedIOServices)
+target_compile_features(EmbeddedIOServicesSLCAN PUBLIC cxx_std_17)

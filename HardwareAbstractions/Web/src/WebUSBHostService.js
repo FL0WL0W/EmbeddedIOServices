@@ -1,9 +1,9 @@
 /**
  * Generic browser USB host. All USB operations complete through the C++
- * WebUSBService callback table. The host performs device selection, interface
+ * WebUSBHostService callback table. The host performs device selection, interface
  * claiming and WebUSB transfers; device protocol and scheduling live in C++.
  */
-export default class WebUSBService {
+export default class WebUSBHostService {
     #device
     #selection
     #pending = new Set()

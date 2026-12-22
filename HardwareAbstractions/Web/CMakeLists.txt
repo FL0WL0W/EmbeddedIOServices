@@ -1,6 +1,6 @@
 add_library(EmbeddedIOServicesWeb STATIC
     src/WebCommunicationService.cpp
-    src/WebUSBService.cpp
+    src/WebUSBHostService.cpp
     src/WebTimerService.cpp)
 target_include_directories(EmbeddedIOServicesWeb PUBLIC include)
 target_link_libraries(EmbeddedIOServicesWeb PUBLIC EmbeddedIOServices)

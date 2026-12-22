@@ -1,0 +1,4 @@
+add_library(EmbeddedIOServicesGSUSBWeb STATIC GSUSBBindings.cpp)
+target_include_directories(EmbeddedIOServicesGSUSBWeb PUBLIC .)
+target_link_libraries(EmbeddedIOServicesGSUSBWeb PUBLIC EmbeddedIOServicesGSUSB EmbeddedIOServicesWeb)
+target_compile_features(EmbeddedIOServicesGSUSBWeb PUBLIC cxx_std_17)

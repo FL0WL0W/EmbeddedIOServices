@@ -1,4 +1,4 @@
-import WebUSBService from './WebUSBService.js'
+import WebUSBHostService from '../../Web/src/WebUSBHostService.js'
 
 export const gsUsbFilter = { vendorId: 0x1D50, productId: 0x606F }
 
@@ -55,12 +55,12 @@ export function createGSUSBService(ICommunicationService, loadModule) {
             if (this.#closing) throw new Error('CANable is closing.')
             const connect = (async () => {
                 if (this.#native) await this.#release()
-                const host = new WebUSBService((id, result) => this.#usb.Complete(id, result))
+                const host = new WebUSBHostService((id, result) => this.#usb.Complete(id, result))
                 // Start the permission prompt during the user's click, even
                 // if the first WASM download takes longer than the gesture.
                 host.SelectDevice(gsUsbFilter.vendorId, gsUsbFilter.productId)
                 const module = this.#module = await loadModule()
-                this.#usb = new module.WebUSBService(host)
+                this.#usb = new module.WebUSBHostService(host)
                 this.#native = new module.CommunicationService_GSUSB(this.#usb)
                 this.#native.SetErrorHandler(error => { this.lastError = new Error(error) })
                 this.#attachRaw()

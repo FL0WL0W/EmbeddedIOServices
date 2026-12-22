@@ -1,6 +1,6 @@
 #pragma once
 #include "ICommunicationService.h"
-#include "IUSBService.h"
+#include "IUSBHostService.h"
 #include <deque>
 
 namespace EmbeddedIOServices {
@@ -19,7 +19,7 @@ public:
         uint32_t Sent = 0, Received = 0, Echoes = 0, FlowControls = 0, WritesCompleted = 0;
     };
 
-    explicit CommunicationService_GSUSB(IUSBService *usb) : _usb(usb) {}
+    explicit CommunicationService_GSUSB(IUSBHostService *usb) : _usb(usb) {}
     bool Ready() override;
     const std::string &Error() const { return _error; }
     size_t PendingWrites() const { return _activeWrites + _writes.size(); }
@@ -40,7 +40,7 @@ private:
         std::vector<uint8_t> Data;
         Completion Done;
     };
-    IUSBService *_usb;
+    IUSBHostService *_usb;
     USBInterface _interface;
     bool _opened = false, _started = false, _closing = false;
     std::string _error;

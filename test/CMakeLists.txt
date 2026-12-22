@@ -21,8 +21,19 @@ file(GLOB_RECURSE ATTINY427EXPANDER_SRCS CONFIGURE_DEPENDS ${ATTINY427EXPANDER_S
 # create executable
 add_executable(${TARGET} ${SRCS} ${ATTINY427EXPANDER_SRCS})
 
+# Portable CAN adapter drivers are separate hardware abstractions.
+if(NOT TARGET EmbeddedIOServicesGSUSB)
+    add_subdirectory(../HardwareAbstractions/GSUSB GSUSB)
+endif()
+if(NOT TARGET EmbeddedIOServicesSLCAN)
+    add_subdirectory(../HardwareAbstractions/SLCAN SLCAN)
+endif()
+target_sources(${TARGET} PRIVATE
+    ../HardwareAbstractions/GSUSB/test/GSUSBServiceTests.cpp
+    ../HardwareAbstractions/SLCAN/test/CANService_SLCANTests.cpp)
+
 # link static libraries
-target_link_libraries(${TARGET} EmbeddedIOServices)
+target_link_libraries(${TARGET} EmbeddedIOServices EmbeddedIOServicesGSUSB EmbeddedIOServicesSLCAN)
 target_link_libraries(${TARGET} EmbeddedIOServicesMockedObjects)
 Set(FETCHCONTENT_QUIET FALSE)
 include(FetchContent)

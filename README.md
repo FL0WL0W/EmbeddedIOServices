@@ -50,6 +50,21 @@ This is a unit tested hardware abstraction for embedded systems. The timer servi
     <li>Call Receive(void* data, size_t length) when data received</li>
     <li>Send(void* data, size_t length)</li>
   </ul>
+  <li>ISPIService (full-duplex SPI connection to one device)</li>
+  <ul>
+    <li>Ready()</li>
+    <li>Transfer(const uint8_t* txData, uint8_t* rxData, size_t length, spi_transfer_callback_t completionCallback)</li>
+  </ul>
+  <li>IUSBHostService (asynchronous USB host)</li>
+  <ul>
+    <li>Ready()</li>
+    <li>Open(USBDeviceFilter filter, Completion completion)</li>
+    <li>ControlIn(USBControlRequest request, size_t length, Completion completion)</li>
+    <li>ControlOut(USBControlRequest request, std::vector&lt;uint8_t&gt; data, Completion completion)</li>
+    <li>BulkIn(uint8_t endpoint, size_t length, Completion completion)</li>
+    <li>BulkOut(uint8_t endpoint, std::vector&lt;uint8_t&gt; data, Completion completion)</li>
+    <li>Close(Completion completion)</li>
+  </ul>
   <li>ICANService (UART, TCP Socket, WebSocket, etc.)</li>
   <ul>
     <li>Receive(CANIdentifier_t identifier, CANData_t data, uint8_t dataLength) when data received</li>

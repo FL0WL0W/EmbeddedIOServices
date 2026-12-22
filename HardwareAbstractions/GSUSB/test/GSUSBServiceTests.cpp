@@ -6,7 +6,7 @@
 using namespace EmbeddedIOServices;
 
 namespace {
-class USBMock : public IUSBService {
+class USBMock : public IUSBHostService {
 public:
     bool Opened = false;
     std::vector<Completion> Reads;
@@ -123,4 +123,29 @@ TEST(GSUSBServiceTests, ConfiguresAndStreamsOnGenericUSBHost) {
     service.Connect(success);
     EXPECT_TRUE(service.Ready());
     service.Close(success);
+}
+
+TEST(GSUSBServiceTests, VirtualISOTPEndpointAppliesAdapterFlowControl) {
+    class ByteTransport : public ICommunicationService {
+    public:
+        std::vector<uint8_t> Sent;
+        void Send(const void *data, size_t length) override {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            Sent.assign(bytes, bytes + length);
+        }
+    } bytes;
+    CANService_GSUSB can(&bytes);
+    ICANService *base = &can;
+    auto *endpoint = base->GetISOTPService({0x7E8, 0}, {0x7E0, 0});
+    EXPECT_EQ(endpoint, base->GetISOTPService({0x7E8, 0}, {0x7E0, 0}));
+    // An incoming ISO-TP first frame, wrapped in a gs_usb RX record.
+    const uint8_t firstFrame[20] = {
+        0xFF, 0xFF, 0xFF, 0xFF, 0xE8, 0x07, 0, 0, 8, 0, 0, 0,
+        0x10, 20, 1, 2, 3, 4, 5, 6
+    };
+    EXPECT_EQ(bytes.Receive(firstFrame, sizeof(firstFrame)), sizeof(firstFrame));
+    ASSERT_EQ(bytes.Sent.size(), 20u);
+    EXPECT_EQ(bytes.Sent[12], 0x30);
+    EXPECT_EQ(bytes.Sent[13], 16);
+    EXPECT_EQ(bytes.Sent[14], 0);
 }
