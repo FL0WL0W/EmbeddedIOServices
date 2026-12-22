@@ -22,12 +22,25 @@ export function createGSUSBService(ICommunicationService, loadModule) {
         // same WASM module. Raw frame access remains available for BAM.
         NativeTransport(module) {
             if (module !== this.#module || !this.#native) return undefined
+            if (this.#direct) throw new Error('CANable is already in use.')
+            this.#native.UnRegisterReceiveCallBack(this.#receiveCallback)
+            this.#receiveCallback = undefined
             this.#direct = true
             return this.#native
         }
         ReleaseNativeTransport() {
+            if (!this.#direct) return
             this.#direct = false
             this._ClearReceiveBuffer()
+            if (this.#native) this.#attachRaw()
+        }
+
+        #attachRaw() {
+            this.#receiveCallback = this.#native.RegisterReceiveCallBack(bytes => {
+                try { this._ReceiveData(bytes) }
+                catch (error) { this.lastError = error }
+                return bytes.length
+            })
         }
 
         #call(method, ...args) {
@@ -50,12 +63,7 @@ export function createGSUSBService(ICommunicationService, loadModule) {
                 this.#usb = new module.WebUSBService(host)
                 this.#native = new module.CommunicationService_GSUSB(this.#usb)
                 this.#native.SetErrorHandler(error => { this.lastError = new Error(error) })
-                this.#receiveCallback = this.#native.RegisterReceiveCallBack(bytes => {
-                    if (this.#direct) return 0
-                    try { this._ReceiveData(bytes) }
-                    catch (error) { this.lastError = error }
-                    return bytes.length
-                })
+                this.#attachRaw()
                 try {
                     await this.#call('Connect')
                     this.lastError = undefined
@@ -88,7 +96,9 @@ export function createGSUSBService(ICommunicationService, loadModule) {
             if (!this.#native) return
             try { await this.#call('Close') }
             finally {
-                this.#native.UnRegisterReceiveCallBack(this.#receiveCallback)
+                if (this.#receiveCallback !== undefined)
+                    this.#native.UnRegisterReceiveCallBack(this.#receiveCallback)
+                this.#receiveCallback = undefined
                 this.#native.delete()
                 this.#usb.delete()
                 this.#native = this.#usb = this.#module = undefined
