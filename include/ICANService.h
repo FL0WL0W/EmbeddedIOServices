@@ -64,6 +64,7 @@ namespace EmbeddedIOServices
 		std::multimap<const can_receive_callback_id_t, can_receive_callback_mask_t> _receiveCallBackMaskMap;
 		can_receive_callback_id_t _nextId = 0;
 		std::vector<CommunicationService_ISOTP*> _isotpServices;
+		virtual void ConfigureISOTPService(CommunicationService_ISOTP &) {}
 		
 	public:
 		virtual ~ICANService();

@@ -95,6 +95,7 @@ namespace EmbeddedIOServices
 		if(isotpService == nullptr)
 		{
 			isotpService = new CommunicationService_ISOTP(this, timerService, listenId, transmitId);
+			ConfigureISOTPService(*isotpService);
 			_isotpServices.push_back(isotpService);
 		}
 
