@@ -62,9 +62,10 @@ namespace MPC5xxx
 
 		TransmitQueueState _transmitQueues[CANPeripheralCount];
 		MPC5xxxFlexCAN2Service() = default;
+		static MPC5xxxFlexCAN2Service _instance;
 
 	public:
-		static MPC5xxxFlexCAN2Service& Instance();
+		static constexpr MPC5xxxFlexCAN2Service& Instance() { return _instance; }
 		/**
 		 * @param interruptPriority Priority for all mailbox vectors belonging to
 		 * this FlexCAN module. Zero disables mailbox interrupts and selects polling

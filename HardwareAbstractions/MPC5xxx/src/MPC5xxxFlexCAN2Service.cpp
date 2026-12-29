@@ -237,11 +237,9 @@ namespace MPC5xxx
 		}
 	}
 
-	MPC5xxxFlexCAN2Service& MPC5xxxFlexCAN2Service::Instance()
-	{
-		static MPC5xxxFlexCAN2Service instance;
-		return instance;
-	}
+	// Only the queues and callback containers are constructed at startup.
+	// Hardware configuration stays in Initialize().
+	MPC5xxxFlexCAN2Service MPC5xxxFlexCAN2Service::_instance;
 
 	uint8_t MPC5xxxFlexCAN2Service::Initialize(
 		volatile FLEXCAN2_tag& can, const CANBaudRate baudRate,
@@ -251,9 +249,6 @@ namespace MPC5xxx
 		if (busNumber >= CANPeripheralCount ||
 			!MPC5xxxSystemClockService::Ready())
 			return 0xFFU;
-
-		// Construct before mailbox interrupts can dispatch receive callbacks.
-		Instance();
 
 		const uint32_t externalCrystalHz =
 			MPC5xxxSystemClockService::GetExternalCrystalFrequency();
