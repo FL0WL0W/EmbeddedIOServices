@@ -1,5 +1,6 @@
 #include "MPC5xxxDigitalService.h"
 #include "MPC5xxxETPUGPIOCode.h"
+#include "MPC5xxxETPUService.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -15,8 +16,6 @@ namespace
 	constexpr std::uint16_t ETPUAInterrupt0Vector = 68U;
 	constexpr std::uint16_t ETPUBInterrupt0Vector = 243U;
 	constexpr std::uint32_t GroupedExternalInterruptMask = 0xFFF0U;
-	constexpr std::size_t ETPUGlobalBytes = 16U;
-	constexpr std::uint32_t ETPUTCR1SystemClockDiv2 = 0x00008000U;
 	constexpr std::uint8_t ETPUChannelSchedulingPriority = 3U;
 
 	struct ETPUChannel
@@ -78,9 +77,6 @@ namespace
 
 	EmbeddedIOServices::callback_t SIUInterruptCallbacks[ExternalInterruptCount];
 	EmbeddedIOServices::callback_t ETPUInterruptCallbacks[2][32];
-	bool ETPUInitialized = false;
-	bool ETPUInitializationInProgress = false;
-
 	bool IsPinInRange(EmbeddedIOServices::digitalpin_t pin)
 	{
 		return pin < PinCount;
@@ -138,104 +134,10 @@ namespace
 			asm volatile("wrteei 1\n\tisync" ::: "memory");
 	}
 
-	bool InitializeETPU()
-	{
-		if (ETPUInitialized)
-		{
-			return true;
-		}
-		std::uint32_t machineState = DisableExternalInterrupts();
-		if (ETPUInitializationInProgress)
-		{
-			RestoreExternalInterrupts(machineState);
-			return false;
-		}
-		ETPUInitializationInProgress = true;
-		ETPU.ECR_A.B.MDIS = 1U;
-		ETPU.ECR_B.B.MDIS = 1U;
-		ETPU.CIER_A.R = 0U;
-		ETPU.CIER_B.R = 0U;
-		asm volatile("mbar" ::: "memory");
-		RestoreExternalInterrupts(machineState);
-
-		std::uint32_t timeout = 100000U;
-		while ((ETPU.ECR_A.B.STF == 0U || ETPU.ECR_B.B.STF == 0U) && --timeout != 0U) {}
-		if (timeout == 0U)
-		{
-			ETPUInitializationInProgress = false;
-			return false;
-		}
-
-		const std::size_t codeBytes = MPC5xxx::ETPUGPIOCode::CodeWordCount * sizeof(std::uint32_t);
-		const std::size_t codeRAMBytes = (static_cast<std::size_t>(ETPU.MCR.B.SCMSIZE) + 1U) * 2048U;
-		if (codeBytes > codeRAMBytes)
-		{
-			ETPUInitializationInProgress = false;
-			return false;
-		}
-
-		ETPU.MCR.B.VIS = 1U;
-		timeout = 100U;
-		while (ETPU.MCR.B.VIS == 0U && --timeout != 0U) {}
-		if (timeout == 0U)
-		{
-			ETPUInitializationInProgress = false;
-			return false;
-		}
-
-		volatile std::uint32_t* const codeRAM = &ETPU_CODE_RAM;
-		for (std::size_t word = 0U; word < MPC5xxx::ETPUGPIOCode::CodeWordCount; ++word)
-			codeRAM[word] = MPC5xxx::ETPUGPIOCode::Code[word];
-		for (std::size_t word = MPC5xxx::ETPUGPIOCode::CodeWordCount;
-			word < codeRAMBytes / sizeof(std::uint32_t); ++word)
-			codeRAM[word] = 0U;
-
-		ETPU.MCR.B.VIS = 0U;
-		ETPU.MISCCMPR.R = MPC5xxx::ETPUGPIOCode::MiscSignature;
-		ETPU.MCR.R = 0U;
-		ETPU.ECR_A.R = 0U;
-		ETPU.ECR_B.R = 0U;
-		ETPU.TBCR_A.R = ETPUTCR1SystemClockDiv2;
-		ETPU.TBCR_B.R = ETPUTCR1SystemClockDiv2;
-		ETPU.REDCR_A.R = 0U;
-		ETPU.REDCR_B.R = 0U;
-		ETPU.CIER_A.R = 0U;
-		ETPU.CIER_B.R = 0U;
-		ETPU.CDTRER_A.R = 0U;
-		ETPU.CDTRER_B.R = 0U;
-		ETPU.CISR_A.R = 0xFFFFFFFFU;
-		ETPU.CISR_B.R = 0xFFFFFFFFU;
-		ETPU.CDTRSR_A.R = 0xFFFFFFFFU;
-		ETPU.CDTRSR_B.R = 0xFFFFFFFFU;
-
-		volatile std::uint32_t* const dataRAM = &ETPU_DATA_RAM;
-		const std::size_t dataRAMBytes = ETPU_DATA_RAM_END -
-			reinterpret_cast<std::uintptr_t>(dataRAM) + sizeof(std::uint32_t);
-		for (std::size_t word = 0U; word < dataRAMBytes / sizeof(std::uint32_t); ++word)
-			dataRAM[word] = 0U;
-		for (std::size_t word = 0U; word < MPC5xxx::ETPUGPIOCode::GlobalWordCount; ++word)
-			dataRAM[word] = MPC5xxx::ETPUGPIOCode::Globals[word];
-
-		ETPU.MCR.B.GTBE = 1U;
-		asm volatile("mbar" ::: "memory");
-
-		ETPUInitialized = true;
-		ETPUInitializationInProgress = false;
-		return true;
-	}
-
 	std::uint16_t ETPUVector(const ETPUChannel& channel)
 	{
 		return static_cast<std::uint16_t>(
 			(channel.engine == 0U ? ETPUAInterrupt0Vector : ETPUBInterrupt0Vector) + channel.channel);
-	}
-
-	volatile std::uint32_t* ETPUParameterFrame(const ETPUChannel& channel)
-	{
-		const std::size_t linearChannel = static_cast<std::size_t>(channel.engine) * 32U + channel.channel;
-		return reinterpret_cast<volatile std::uint32_t*>(
-			reinterpret_cast<std::uintptr_t>(&ETPU_DATA_RAM) + ETPUGlobalBytes +
-			linearChannel * MPC5xxx::ETPUGPIOCode::ParameterBytes);
 	}
 
 	void ServiceSIUInterrupts(std::uint32_t interruptMask)
@@ -349,10 +251,14 @@ namespace MPC5xxx
 		}
 
 		const ETPUChannel channel = PinToETPUChannel(pin);
-		if (!channel.valid || !InitializeETPU()) return;
+		if (!channel.valid || !MPC5xxxETPUService::Initialize()) return;
 
 		const std::uint32_t mask = 1UL << channel.channel;
 		const std::size_t hardwareChannel = channel.engine == 0U ? channel.channel : channel.channel + 64U;
+		// A GPIO input pad can share a channel with an internal DSI output.
+		// Its frame and compare registers belong to that output.
+		if (ETPU.CHAN[hardwareChannel].CR.B.CPR &&
+			ETPU.CHAN[hardwareChannel].CR.B.CFS != ETPUGPIOCode::FunctionNumber) return;
 		const std::uint16_t vector = ETPUVector(channel);
 		std::uint32_t machineState = DisableExternalInterrupts();
 		if (channel.engine == 0U)
@@ -371,7 +277,7 @@ namespace MPC5xxx
 		asm volatile("mbar" ::: "memory");
 		RestoreExternalInterrupts(machineState);
 
-		volatile std::uint32_t* const parameters = ETPUParameterFrame(channel);
+		volatile std::uint32_t* const parameters = MPC5xxxETPUService::Frame(channel.engine * 32U + channel.channel);
 		for (std::size_t word = 0U; word < ETPUGPIOCode::ParameterBytes / sizeof(std::uint32_t); ++word)
 			parameters[word] = 0U;
 
@@ -445,7 +351,8 @@ namespace MPC5xxx
 		}
 
 		const ETPUChannel channel = PinToETPUChannel(pin);
-		if (!channel.valid || !ETPUInitialized) return;
+		if (!channel.valid || !MPC5xxxETPUService::Initialized() ||
+			!ETPUInterruptCallbacks[channel.engine][channel.channel]) return;
 		const std::uint32_t machineState = DisableExternalInterrupts();
 		const std::uint32_t mask = 1UL << channel.channel;
 		const std::size_t hardwareChannel = channel.engine == 0U ? channel.channel : channel.channel + 64U;

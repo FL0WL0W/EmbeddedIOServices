@@ -1,0 +1,37 @@
+#pragma once
+
+#include "IETPUService.h"
+
+namespace MPC5xxx
+{
+    class MPC5xxxETPUService final : public IETPUService
+    {
+    public:
+        // GPIO input interrupts can also use the common loader on their own.
+        static bool Initialize();
+        static bool Initialized();
+        static volatile uint32_t *Frame(uint16_t channel);
+        bool Synchronize(EmbeddedIOServices::ITimerService &timer) override;
+        bool Write(uint16_t channel, bool high) override;
+        bool Read(uint16_t channel) const override;
+        bool WritePWM(uint16_t channel, float period, float width) override;
+        void ReadPWM(uint16_t channel, float &period, float &width) const override;
+        bool Acquire(uint16_t channel, bool activeLow) override;
+        void Release(uint16_t channel) override;
+        Capture Captures(uint16_t channel) const override;
+        bool Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse) override;
+        void Cancel(uint16_t channel) override;
+        void StopPWM();
+        // The board must keep the test channel disconnected from all pads.
+        bool TestPulse(uint16_t channel);
+
+    private:
+        EmbeddedIOServices::ITimerService *_timer = nullptr;
+        uint32_t _offset[2]{};
+        uint32_t _frequency = 0;
+        uint32_t _claimed[2]{};
+        uint32_t _inverted[2]{};
+        uint32_t _pwm[2]{};
+        bool Claimed(uint16_t channel) const;
+    };
+}

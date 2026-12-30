@@ -1,0 +1,396 @@
+#include "MPC5xxxETPUService.h"
+#include "MPC5xxxETPUGPIOCode.h"
+#include "MPC5xxxSystemClockService.h"
+#include "MPC5xxx.h"
+#include "ETPUPulse.h"
+
+namespace
+{
+    using namespace MPC5xxx::PulseCode;
+    constexpr unsigned GlobalWords = 4;
+    constexpr uint32_t Mask = 0xffffff;
+    constexpr uint32_t HalfRange = 0x800000;
+    constexpr unsigned Divider = 16; // TCR1 = system clock / 2 / 8
+    static_assert(FrameWords % 2 == 0 && GlobalWords + 64 * FrameWords <= 1024);
+    bool ETPUInitialized = false;
+    bool ETPUInitializationInProgress = false;
+
+    std::uint32_t DisableExternalInterrupts()
+    {
+        std::uint32_t machineState;
+        asm volatile("mfmsr %0\n\twrteei 0\n\tisync" : "=r"(machineState) :: "memory");
+        return machineState;
+    }
+
+    void RestoreExternalInterrupts(std::uint32_t machineState)
+    {
+        if ((machineState & 0x00008000U) != 0U)
+            asm volatile("wrteei 1\n\tisync" ::: "memory");
+    }
+
+    auto &Registers(unsigned channel)
+    {
+        return ETPU.CHAN[channel < 32 ? channel : channel + 32];
+    }
+
+    bool Wait(unsigned channel)
+    {
+        for (unsigned i = 0; i < 10000; ++i)
+            if (!Registers(channel).HSRR.R)
+                return !(ETPU.MCR.R & 0x0f000000u); // global exception / illegal instruction
+        return false;
+    }
+
+    // ETPURM 12.4.3: select function and post init with priority disabled.
+    bool Configure(unsigned channel, bool pwm, bool high)
+    {
+        auto &reg = Registers(channel);
+        reg.CR.B.CPR = 0;
+        const unsigned cpba = (GlobalWords + FrameWords * channel) / 2;
+        reg.CR.R = cpba | (pwm ? 0x01010000u : Function << 16);
+        reg.SCR.R = pwm ? 1 : 0;
+        reg.HSRR.R = pwm || high ? High : Low;
+        reg.CR.B.CPR = pwm ? 2 : 3;
+        return Wait(channel);
+    }
+}
+
+namespace MPC5xxx
+{
+    using namespace PulseCode;
+    bool MPC5xxxETPUService::Initialized() { return ETPUInitialized; }
+
+    volatile uint32_t *MPC5xxxETPUService::Frame(uint16_t channel)
+    {
+        return &ETPU_DATA_RAM + GlobalWords + channel * FrameWords;
+    }
+
+    bool MPC5xxxETPUService::Initialize()
+    {
+        if (ETPUInitialized)
+        {
+            return true;
+        }
+        std::uint32_t machineState = DisableExternalInterrupts();
+        if (ETPUInitialized || ETPUInitializationInProgress)
+        {
+            RestoreExternalInterrupts(machineState);
+            return ETPUInitialized;
+        }
+        ETPUInitializationInProgress = true;
+        ETPU.ECR_A.B.MDIS = 1U;
+        ETPU.ECR_B.B.MDIS = 1U;
+        ETPU.CIER_A.R = 0U;
+        ETPU.CIER_B.R = 0U;
+        asm volatile("mbar" ::: "memory");
+        RestoreExternalInterrupts(machineState);
+
+        std::uint32_t timeout = 100000U;
+        while ((ETPU.ECR_A.B.STF == 0U || ETPU.ECR_B.B.STF == 0U) && --timeout != 0U) {}
+        if (timeout == 0U)
+        {
+            ETPUInitializationInProgress = false;
+            return false;
+        }
+
+        const std::size_t codeBytes = MPC5xxx::ETPUGPIOCode::CodeWordCount * sizeof(std::uint32_t);
+        const std::size_t codeRAMBytes = (static_cast<std::size_t>(ETPU.MCR.B.SCMSIZE) + 1U) * 2048U;
+        if (ETPUGPIOCode::CodeWordCount < (Function + 1) * 16 ||
+            codeBytes > Base * 4U || Base * 4U + sizeof(Code) > codeRAMBytes ||
+            ETPUGPIOCode::GlobalWordCount > GlobalWords)
+        {
+            ETPUInitializationInProgress = false;
+            return false;
+        }
+
+        for (unsigned i = 0; i < 16; ++i)
+        {
+            if (ETPUGPIOCode::Code[Function * 16 + i] != 0)
+            {
+                ETPUInitializationInProgress = false;
+                return false;
+            }
+        }
+
+        ETPU.MCR.B.VIS = 1U;
+        timeout = 100U;
+        while (ETPU.MCR.B.VIS == 0U && --timeout != 0U) {}
+        if (timeout == 0U)
+        {
+            ETPUInitializationInProgress = false;
+            return false;
+        }
+
+        volatile std::uint32_t* const codeRAM = &ETPU_CODE_RAM;
+        for (std::size_t word = 0U; word < MPC5xxx::ETPUGPIOCode::CodeWordCount; ++word)
+            codeRAM[word] = MPC5xxx::ETPUGPIOCode::Code[word];
+        for (std::size_t word = MPC5xxx::ETPUGPIOCode::CodeWordCount;
+            word < codeRAMBytes / sizeof(std::uint32_t); ++word)
+            codeRAM[word] = 0U;
+
+        for (unsigned i = 0; i < 32; i += 2)
+            codeRAM[Function * 16 + i / 2] = (Entry(i) << 16) | Entry(i + 1);
+        for (unsigned i = 0; i < sizeof(Code) / sizeof(*Code); ++i)
+            codeRAM[Base + i] = Code[i];
+        asm volatile("mbar" ::: "memory");
+        // Close code RAM access and leave GTBE off. MDIS is write-protected
+        // while VIS is set. Channel registers require running engine clocks.
+        ETPU.MCR.R = 0U;
+        ETPU.ECR_A.R = 0U;
+        ETPU.ECR_B.R = 0U;
+        timeout = 100000U;
+        while ((ETPU.ECR_A.B.STF || ETPU.ECR_B.B.STF) && --timeout != 0U) {}
+        if (timeout == 0U)
+        {
+            ETPUInitializationInProgress = false;
+            return false;
+        }
+
+        // Clear pending requests before starting either time base.
+        for (unsigned channel = 0; channel < 64; ++channel)
+        {
+            Registers(channel).CR.R = 0;
+            Registers(channel).HSRR.R = 0;
+        }
+        ETPU.TBCR_A.R = 0x8007U;
+        ETPU.TBCR_B.R = 0x8007U;
+        ETPU.REDCR_A.R = 0U;
+        ETPU.REDCR_B.R = 0U;
+        ETPU.CIER_A.R = 0U;
+        ETPU.CIER_B.R = 0U;
+        ETPU.CDTRER_A.R = 0U;
+        ETPU.CDTRER_B.R = 0U;
+        ETPU.CISR_A.R = 0xFFFFFFFFU;
+        ETPU.CISR_B.R = 0xFFFFFFFFU;
+        ETPU.CDTRSR_A.R = 0xFFFFFFFFU;
+        ETPU.CDTRSR_B.R = 0xFFFFFFFFU;
+
+        volatile std::uint32_t* const dataRAM = &ETPU_DATA_RAM;
+        const std::size_t dataRAMBytes = ETPU_DATA_RAM_END -
+            reinterpret_cast<std::uintptr_t>(dataRAM) + sizeof(std::uint32_t);
+        for (std::size_t word = 0U; word < dataRAMBytes / sizeof(std::uint32_t); ++word)
+            dataRAM[word] = 0U;
+        for (std::size_t word = 0U; word < MPC5xxx::ETPUGPIOCode::GlobalWordCount; ++word)
+            dataRAM[word] = MPC5xxx::ETPUGPIOCode::Globals[word];
+
+        ETPU.MCR.B.GTBE = 1U;
+        asm volatile("mbar" ::: "memory");
+
+        ETPUInitialized = true;
+        ETPUInitializationInProgress = false;
+        return true;
+    }
+
+    bool MPC5xxxETPUService::Synchronize(EmbeddedIOServices::ITimerService &timer)
+    {
+        if (_claimed[0] || _claimed[1] || !Initialize()) return false;
+        _timer = nullptr;
+        const auto rate = timer.GetTicksPerSecond();
+        if (rate < Divider || rate != MPC5xxxSystemClockService::SystemClockHz()) return false;
+        for (unsigned engine = 0; engine < 2; ++engine)
+        {
+            auto &counter = engine ? ETPU.TB1R_B.R : ETPU.TB1R_A.R;
+            const Tick origin = timer.GetTick();
+            const auto initial = counter;
+            uint32_t best = UINT32_MAX;
+            for (unsigned sample = 0; sample < 16; ++sample)
+            {
+                const Tick before = timer.GetTick();
+                asm volatile("mbar" ::: "memory");
+                const uint32_t tcr = counter;
+                asm volatile("mbar" ::: "memory");
+                const Tick elapsed = timer.GetTick() - before;
+                if (elapsed < best)
+                {
+                    best = elapsed;
+                    _offset[engine] = tcr - (before + elapsed / 2) / Divider;
+                }
+            }
+            // Verify the measured ratio too. A timer with a different
+            // prescaler cannot be synchronized with a phase offset alone.
+            const Tick span = timer.GetTick() - origin;
+            const Tick measured = ((counter - initial) & Mask) * Divider;
+            if (!measured || measured < span - span / 4 || measured > span + span / 4)
+                return false;
+        }
+        _frequency = rate / Divider;
+        _timer = &timer;
+        return true;
+    }
+
+    bool MPC5xxxETPUService::TestPulse(uint16_t channel)
+    {
+        if (!Acquire(channel, false)) return false;
+        // Verify the loaded entry table, both match units, and the timer
+        // conversion before connecting outputs. Limit the wait on bad clocks.
+        constexpr Tick width = 512 * Divider;
+        const Tick now = _timer->GetTick();
+        const Tick start = now + width;
+        bool passed = false;
+        if (Schedule(channel, 0, {start, start + width, width, width, Mode::ConstantPulseWidth}))
+        {
+            for (unsigned i = 0; i < 10000 && _timer->GetTick() - now < 4 * width; ++i)
+            {
+                const auto capture = Captures(channel);
+                if (capture.Sequence != 2) continue;
+                passed = capture.On - start + 2 * Divider <= 4 * Divider &&
+                    capture.Off - capture.On == width && !Read(channel);
+                break;
+            }
+        }
+        Release(channel);
+        Registers(channel).CR.B.CPR = 0;
+        return passed && !Claimed(channel);
+    }
+
+    bool MPC5xxxETPUService::Claimed(uint16_t channel) const
+    {
+        return channel < 64 && (_claimed[channel / 32] & (1u << (channel % 32)));
+    }
+
+    bool MPC5xxxETPUService::Read(uint16_t channel) const
+    {
+        return _timer && channel < 64 && Registers(channel).SCR.B.OPS;
+    }
+
+    bool MPC5xxxETPUService::Write(uint16_t channel, bool high)
+    {
+        if (!_timer || channel >= 64 || Claimed(channel) || !Wait(channel)) return false;
+        _pwm[channel / 32] &= ~(1u << (channel % 32));
+        auto &reg = Registers(channel);
+        if (reg.CR.B.CPR && reg.CR.B.CFS == Function && Read(channel) == high) return true;
+        return Configure(channel, false, high) && Read(channel) == high;
+    }
+
+    bool MPC5xxxETPUService::WritePWM(uint16_t channel, float period, float width)
+    {
+        if (!_timer || channel >= 64 || Claimed(channel) ||
+            !(width >= 0 && width <= period && period > 0 && period * _frequency < HalfRange - 1))
+            return false;
+        const uint32_t ticks = static_cast<uint32_t>(period * _frequency + 0.5f);
+        const uint32_t active = static_cast<uint32_t>(width * _frequency + 0.5f);
+        if (!ticks || !Wait(channel)) return false;
+        auto frame = Frame(channel);
+        auto &outputs = _pwm[channel / 32];
+        const uint32_t mask = 1u << (channel % 32);
+        if (active == 0 || active == ticks)
+        {
+            if (!Write(channel, active != 0)) return false;
+        }
+        else if ((outputs & mask) && frame[PWMWidth] && frame[PWMWidth] < frame[PWMPeriod])
+        {
+            // Set 1 PWM coherent update (HSR 5).
+            frame[2] = ticks;
+            frame[3] = active;
+            asm volatile("mbar" ::: "memory");
+            Registers(channel).HSRR.R = 5;
+        }
+        else
+        {
+            frame[0] = ticks;
+            frame[1] = active;
+            if (!Configure(channel, true, false)) return false;
+        }
+        frame[PWMPeriod] = ticks;
+        frame[PWMWidth] = active;
+        outputs |= mask;
+        return true;
+    }
+
+    void MPC5xxxETPUService::ReadPWM(uint16_t channel, float &period, float &width) const
+    {
+        period = width = 0;
+        if (channel >= 64 || !(_pwm[channel / 32] & (1u << (channel % 32)))) return;
+        auto frame = Frame(channel);
+        period = float(frame[PWMPeriod]) / _frequency;
+        width = float(frame[PWMWidth]) / _frequency;
+    }
+
+    void MPC5xxxETPUService::StopPWM()
+    {
+        for (unsigned channel = 0; channel < 64; ++channel)
+            if (_pwm[channel / 32] & (1u << (channel % 32))) Write(channel, false);
+    }
+
+    bool MPC5xxxETPUService::Acquire(uint16_t channel, bool activeLow)
+    {
+        if (channel >= 64 || !Write(channel, activeLow)) return false;
+        const auto mask = 1u << (channel % 32);
+        _claimed[channel / 32] |= mask;
+        if (activeLow) _inverted[channel / 32] |= mask;
+        return true;
+    }
+
+    void MPC5xxxETPUService::Release(uint16_t channel)
+    {
+        if (!Claimed(channel)) return;
+        const auto mask = 1u << (channel % 32);
+        if (!Wait(channel) || !Configure(channel, false, _inverted[channel / 32] & mask)) return;
+        _claimed[channel / 32] &= ~mask;
+        _inverted[channel / 32] &= ~mask;
+    }
+
+    IETPUService::Capture MPC5xxxETPUService::Captures(uint16_t channel) const
+    {
+        if (!Claimed(channel)) return {};
+        const auto frame = Frame(channel);
+        uint32_t sequence;
+        uint32_t on;
+        uint32_t off;
+        do
+        {
+            sequence = frame[Sequence];
+            on = frame[On];
+            off = frame[Off];
+        } while (sequence != frame[Sequence]);
+        const Tick now = _timer->GetTick();
+        const auto expand = [&](uint32_t tcr) {
+            const Tick value = (tcr - _offset[channel / 32]) * Divider;
+            return now - ((now - value) & (Divider * (Mask + 1) - 1));
+        };
+        return {expand(on), expand(off), sequence & Mask};
+    }
+
+    bool MPC5xxxETPUService::Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse)
+    {
+        if (!Claimed(channel) || Registers(channel).HSRR.R) return false;
+        const bool active = sequence & 1;
+        const bool refresh = pulse.Timing == Mode::RefreshDeadline;
+        const bool fixed = pulse.Timing == Mode::ConstantPulseWidth;
+        const Tick minimum = fixed ? pulse.Off - pulse.On : pulse.MinimumWidth;
+        const Tick maximum = fixed ? minimum : pulse.MaximumWidth;
+        const Tick now = _timer->GetTick();
+        const auto inRange = [now](Tick tick) {
+            constexpr Tick limit = (HalfRange - 1) * Divider;
+            return tick - now + limit < 2 * limit;
+        };
+        if ((!active && !inRange(pulse.On)) || !inRange(pulse.Off)) return false;
+        if (refresh ? !active : (!maximum || minimum > maximum ||
+            maximum > (HalfRange - 1) * Divider)) return false;
+        const auto offset = _offset[channel / 32];
+        auto frame = Frame(channel);
+        frame[Start] = (pulse.On / Divider + offset) & Mask;
+        frame[End] = (pulse.Off / Divider + offset) & Mask;
+        const Tick lower = (minimum + Divider - 1) / Divider;
+        const Tick upper = maximum / Divider;
+        frame[Minimum] = lower;
+        frame[Maximum] = fixed || upper < lower ? lower : upper;
+        frame[Expected] = sequence;
+        frame[Command] = refresh ? Extend : active ? Adjust : Arm;
+        asm volatile("mbar" ::: "memory");
+        Registers(channel).HSRR.R = Submit;
+        return true;
+    }
+
+    void MPC5xxxETPUService::Cancel(uint16_t channel)
+    {
+        if (!Claimed(channel) || !Wait(channel)) return;
+        auto frame = Frame(channel);
+        const auto sequence = frame[Sequence];
+        if (sequence & 1) return;
+        frame[Expected] = sequence;
+        frame[Command] = PulseCode::Cancel;
+        asm volatile("mbar" ::: "memory");
+        Registers(channel).HSRR.R = Submit;
+    }
+}
