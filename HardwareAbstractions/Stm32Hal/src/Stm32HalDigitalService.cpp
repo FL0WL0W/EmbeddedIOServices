@@ -36,12 +36,13 @@ namespace Stm32
 		HAL_GPIO_WritePin(PinToGPIO(pin), PinToGPIO_Pin(pin), value? GPIO_PIN_SET : GPIO_PIN_RESET);
 	}
 
-	void Stm32HalDigitalService::AttachInterrupt(uint16_t pin, callback_t callBack)
+	void Stm32HalDigitalService::AttachInterrupt(uint16_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
 		if (pin == 0xFFFF)
 			return;
 		
-		attachInterrupt(pin, callBack);
+		attachInterrupt(pin, DigitalInterrupt{timerService, std::move(callBack)});
 	}
 
 	void Stm32HalDigitalService::DetachInterrupt(uint16_t pin)

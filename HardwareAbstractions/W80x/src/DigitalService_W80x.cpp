@@ -52,7 +52,8 @@ namespace EmbeddedIOServices
 		}
 		GPIOx->DATA_B_EN = GPIODataEn;
 	}
-	void DigitalService_W80x::AttachInterrupt(digitalpin_t pin, callback_t callBack)
+	void DigitalService_W80x::AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
 		DetachInterrupt(pin);
 
@@ -79,7 +80,7 @@ namespace EmbeddedIOServices
 		GPIOx->IEV &= ~GPIOPin;
 
 		//Add Interrupt to list
-		(pin > 31? GPIOBInterruptList : GPIOAInterruptList).push_front(DigitalInterrupt_W80x(GPIOPin, callBack));
+		(pin > 31? GPIOBInterruptList : GPIOAInterruptList).emplace_front(GPIOPin, DigitalInterrupt{timerService, std::move(callBack)});
 
 		//Interrupt Enable
 		GPIOx->IE |= GPIOPin;

@@ -11,9 +11,9 @@ namespace EmbeddedIOServices
 	struct DigitalInterrupt_W80x
 	{
 		GPIOPin_W80x GPIOPin;
-		callback_t CallBack;
+		DigitalInterrupt CallBack;
 
-		DigitalInterrupt_W80x(GPIOPin_W80x gpioPin, callback_t callBack) : GPIOPin(gpioPin), CallBack(callBack) { }
+		DigitalInterrupt_W80x(GPIOPin_W80x gpioPin, DigitalInterrupt callBack) : GPIOPin(gpioPin), CallBack(std::move(callBack)) { }
 	};
 
 	typedef std::forward_list<DigitalInterrupt_W80x> DigitalInterruptList_W80x;
@@ -24,7 +24,8 @@ namespace EmbeddedIOServices
 		void InitPin(digitalpin_t pin, PinDirection direction);
 		bool Read(digitalpin_t pin);
 		void Write(digitalpin_t pin, bool value);
-		void AttachInterrupt(digitalpin_t pin, callback_t callBack);
+		void AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+			digital_interrupt_callback_t callBack) override;
 		void DetachInterrupt(digitalpin_t pin);
 
 		static DigitalInterruptList_W80x GPIOAInterruptList;

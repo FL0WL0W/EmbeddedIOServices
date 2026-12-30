@@ -14,7 +14,8 @@ namespace MPC5xxx
         void InitPin(uint16_t, EmbeddedIOServices::PinDirection) override {}
         bool Read(uint16_t channel) override { return _service.Read(channel); }
         void Write(uint16_t channel, bool value) override { _service.Write(channel, value); }
-        void AttachInterrupt(uint16_t, EmbeddedIOServices::callback_t) override {}
+        void AttachInterrupt(uint16_t, EmbeddedIOServices::ITimerService &,
+            EmbeddedIOServices::digital_interrupt_callback_t) override {}
         void DetachInterrupt(uint16_t) override {}
     };
 }

@@ -25,7 +25,8 @@ namespace MPC5xxx
 		void Write(EmbeddedIOServices::digitalpin_t pin, bool value) override;
 
 		void AttachInterrupt(EmbeddedIOServices::digitalpin_t pin,
-			EmbeddedIOServices::callback_t callBack) override;
+			EmbeddedIOServices::ITimerService &timerService,
+			EmbeddedIOServices::digital_interrupt_callback_t callBack) override;
 		void DetachInterrupt(EmbeddedIOServices::digitalpin_t pin) override;
 	};
 }

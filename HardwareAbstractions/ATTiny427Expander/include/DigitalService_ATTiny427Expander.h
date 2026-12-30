@@ -34,9 +34,9 @@ namespace EmbeddedIOServices
 	struct DigitalInterrupt_ATTiny427Expander
 	{
 		DigitalPin_ATTiny427Expander DigitalPin;
-		callback_t CallBack;
+		DigitalInterrupt CallBack;
 
-		DigitalInterrupt_ATTiny427Expander(DigitalPin_ATTiny427Expander digitalPin, callback_t callBack) : DigitalPin(digitalPin), CallBack(callBack) { }
+		DigitalInterrupt_ATTiny427Expander(DigitalPin_ATTiny427Expander digitalPin, DigitalInterrupt callBack) : DigitalPin(digitalPin), CallBack(std::move(callBack)) { }
 	};
 
 	typedef std::forward_list<DigitalInterrupt_ATTiny427Expander> DigitalInterruptList_ATTiny427Expander;
@@ -67,7 +67,8 @@ namespace EmbeddedIOServices
 		void InitPin(digitalpin_t pin, PinDirection direction);
 		bool Read(digitalpin_t pin);
 		void Write(digitalpin_t pin, bool value);
-		void AttachInterrupt(digitalpin_t pin, callback_t callBack);
+		void AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+			digital_interrupt_callback_t callBack) override;
 		void DetachInterrupt(digitalpin_t pin);
 
 		static inline DigitalPin_ATTiny427Expander PinToDigitalPin(digitalpin_t pin)

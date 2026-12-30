@@ -1,5 +1,7 @@
 #include "PinDirection.h"
-#include "CallBack.h"
+#include "ITimerService.h"
+#include <functional>
+#include <utility>
 #include "stdint.h"
 
 #ifndef IDIGITALSERVICE_H
@@ -7,6 +9,26 @@
 namespace EmbeddedIOServices
 {
 	typedef uint16_t digitalpin_t;
+	using digital_interrupt_callback_t = std::function<void(tick_t)>;
+
+	// For drivers that timestamp edges in software at interrupt dispatch.
+	class DigitalInterrupt
+	{
+		ITimerService *_timer = nullptr;
+		digital_interrupt_callback_t _callback;
+
+	public:
+		DigitalInterrupt() = default;
+		DigitalInterrupt(ITimerService &timer, digital_interrupt_callback_t callback)
+			: _timer(&timer), _callback(std::move(callback)) {}
+
+		explicit operator bool() const { return static_cast<bool>(_callback); }
+
+		void operator()() const
+		{
+			if (_callback) _callback(_timer->GetTick());
+		}
+	};
 
 	class IDigitalService
 	{
@@ -36,9 +58,11 @@ namespace EmbeddedIOServices
 		 * @brief This method attaches a callback as an interrupt to the specified pin.
 		 * There can only be one callback attached per pin
 		 * @param pin the pin number to attach the interrupt to. Pin number 0xFFFF is considered a null pin
-		 * @param callBack the function to be called whenever the pin changes state
+		 * @param timerService Defines the tick timebase and must outlive the registration.
+		 * @param callBack Receives the pin change timestamp in timerService ticks.
 		 */
-		virtual void AttachInterrupt(digitalpin_t pin, callback_t callBack) = 0;
+		virtual void AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+			digital_interrupt_callback_t callBack) = 0;
 
 		/**
 		 * @brief This method detaches the callback from the specified pin.

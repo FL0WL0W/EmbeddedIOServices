@@ -30,12 +30,13 @@ namespace Stm32
   	digitalWrite(pin, value);
 	}
 
-	void Stm32duinoDigitalService::AttachInterrupt(uint16_t pin, callback_t callBack)
+	void Stm32duinoDigitalService::AttachInterrupt(uint16_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
 		if (pin == 0xFFFF)
 			return;
 		
-		attachInterrupt(pin, callBack, CHANGE);
+		attachInterrupt(pin, DigitalInterrupt{timerService, std::move(callBack)}, CHANGE);
 	}
 
 	void Stm32duinoDigitalService::DetachInterrupt(uint16_t pin)

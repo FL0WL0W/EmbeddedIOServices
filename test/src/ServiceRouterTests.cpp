@@ -2,6 +2,7 @@
 #include "gtest/gtest.h"
 #include "MockAnalogService.h"
 #include "MockDigitalService.h"
+#include "MockTimerService.h"
 #include "MockPwmService.h"
 #include "AnalogServiceRouter.h"
 #include "DigitalServiceRouter.h"
@@ -15,6 +16,7 @@ namespace
     TEST(ServiceRouterTests, DigitalRoutesInputOutputReadAndInterruptsIndependently)
     {
         StrictMock<MockDigitalService> feedback, control;
+        StrictMock<MockTimerService> timer;
         unsigned translations = 0;
         DigitalServiceRouter digital([&](uint16_t pin, PinAccess access) -> PinRoute<IDigitalService> {
             ++translations;
@@ -31,11 +33,13 @@ namespace
         EXPECT_TRUE(service.Read(147));
         EXPECT_CALL(control, Write(196, false));
         service.Write(147, false);
-        bool called = false;
-        EXPECT_CALL(feedback, AttachInterrupt(190, _))
-            .WillOnce(Invoke([](uint16_t, callback_t callback) { callback(); }));
-        service.AttachInterrupt(147, [&] { called = true; });
-        EXPECT_TRUE(called);
+        tick_t received = 0;
+        EXPECT_CALL(feedback, AttachInterrupt(190, Ref(timer), _))
+            .WillOnce(Invoke([](uint16_t, ITimerService &, digital_interrupt_callback_t callback) {
+                callback(1234);
+            }));
+        service.AttachInterrupt(147, timer, [&](tick_t tick) { received = tick; });
+        EXPECT_EQ(received, 1234u);
         EXPECT_CALL(feedback, DetachInterrupt(190));
         service.DetachInterrupt(147);
         EXPECT_EQ(translations, 6U);
@@ -169,6 +173,7 @@ namespace
     TEST(ServiceRouterTests, NullAndUnmappedDigitalAndAnalogPinsHaveNoSideEffects)
     {
         StrictMock<MockDigitalService> backend;
+        StrictMock<MockTimerService> timer;
         unsigned translations = 0;
         DigitalServiceRouter digital([&](uint16_t pin) -> PinRoute<IDigitalService> {
             ++translations;
@@ -178,7 +183,7 @@ namespace
         digital.InitPin(0xFFFFU, Out);
         EXPECT_FALSE(digital.Read(0xFFFFU));
         digital.Write(0xFFFFU, true);
-        digital.AttachInterrupt(0xFFFFU, [] {});
+        digital.AttachInterrupt(0xFFFFU, timer, [](tick_t) {});
         digital.DetachInterrupt(0xFFFFU);
         EXPECT_EQ(translations, 0U);
         for (uint16_t pin : {uint16_t(41), uint16_t(42)})
@@ -186,7 +191,7 @@ namespace
             digital.InitPin(pin, In);
             EXPECT_FALSE(digital.Read(pin));
             digital.Write(pin, true);
-            digital.AttachInterrupt(pin, [] {});
+            digital.AttachInterrupt(pin, timer, [](tick_t) {});
             digital.DetachInterrupt(pin);
         }
         EXPECT_EQ(translations, 10U);

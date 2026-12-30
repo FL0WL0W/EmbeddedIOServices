@@ -75,8 +75,8 @@ namespace
 	};
 #endif
 
-	EmbeddedIOServices::callback_t SIUInterruptCallbacks[ExternalInterruptCount];
-	EmbeddedIOServices::callback_t ETPUInterruptCallbacks[2][32];
+	EmbeddedIOServices::DigitalInterrupt SIUInterruptCallbacks[ExternalInterruptCount];
+	EmbeddedIOServices::DigitalInterrupt ETPUInterruptCallbacks[2][32];
 	bool IsPinInRange(EmbeddedIOServices::digitalpin_t pin)
 	{
 		return pin < PinCount;
@@ -148,7 +148,7 @@ namespace
 		for (std::uint8_t interrupt = 0U; interrupt < ExternalInterruptCount; ++interrupt)
 		{
 			const std::uint32_t mask = 1UL << interrupt;
-			if ((pending & mask) != 0U && SIUInterruptCallbacks[interrupt])
+			if ((pending & mask) != 0U)
 				SIUInterruptCallbacks[interrupt]();
 		}
 	}
@@ -171,8 +171,7 @@ namespace
 			ETPU.CDTROSR_B.R = mask;
 		}
 		asm volatile("mbar" ::: "memory");
-		if (ETPUInterruptCallbacks[engine][channel])
-			ETPUInterruptCallbacks[engine][channel]();
+		ETPUInterruptCallbacks[engine][channel]();
 	}
 }
 
@@ -209,7 +208,8 @@ namespace MPC5xxx
 	}
 
 	void MPC5xxxDigitalService::AttachInterrupt(EmbeddedIOServices::digitalpin_t pin,
-		EmbeddedIOServices::callback_t callBack)
+		EmbeddedIOServices::ITimerService &timerService,
+		EmbeddedIOServices::digital_interrupt_callback_t callBack)
 	{
 		if (!IsPinInRange(pin)) return;
 		if (!callBack)
@@ -241,7 +241,7 @@ namespace MPC5xxx
 				: ExternalInterrupts4To15Vector;
 
 			machineState = DisableExternalInterrupts();
-			SIUInterruptCallbacks[interrupt] = std::move(callBack);
+			SIUInterruptCallbacks[interrupt] = {timerService, std::move(callBack)};
 			SIU.EISR.R = mask;
 			INTC.PSR[vector].R = _interruptPriority;
 			SIU.DIRER.R |= mask;
@@ -301,7 +301,7 @@ namespace MPC5xxx
 		{
 			ETPU.CHAN[hardwareChannel].CR.B.CPR = 0U;
 			machineState = DisableExternalInterrupts();
-			ETPUInterruptCallbacks[channel.engine][channel.channel] = nullptr;
+			ETPUInterruptCallbacks[channel.engine][channel.channel] = {};
 			asm volatile("mbar" ::: "memory");
 			RestoreExternalInterrupts(machineState);
 			SelectETPUInputPad(channel, false);
@@ -311,7 +311,7 @@ namespace MPC5xxx
 		}
 
 		machineState = DisableExternalInterrupts();
-		ETPUInterruptCallbacks[channel.engine][channel.channel] = std::move(callBack);
+		ETPUInterruptCallbacks[channel.engine][channel.channel] = {timerService, std::move(callBack)};
 		if (channel.engine == 0U)
 		{
 			ETPU.CISR_A.R = mask;
@@ -341,7 +341,7 @@ namespace MPC5xxx
 			SIU.IREER.R &= ~mask;
 			SIU.IFEER.R &= ~mask;
 			SIU.EISR.R = mask;
-			SIUInterruptCallbacks[interrupt] = nullptr;
+			SIUInterruptCallbacks[interrupt] = {};
 			if (interrupt < 4U) INTC.PSR[ExternalInterrupt0Vector + interrupt].R = 0U;
 			else if ((SIU.DIRER.R & GroupedExternalInterruptMask) == 0U)
 				INTC.PSR[ExternalInterrupts4To15Vector].R = 0U;
@@ -369,7 +369,7 @@ namespace MPC5xxx
 			ETPU.CDTRSR_B.R = mask;
 		}
 		INTC.PSR[ETPUVector(channel)].R = 0U;
-		ETPUInterruptCallbacks[channel.engine][channel.channel] = nullptr;
+		ETPUInterruptCallbacks[channel.engine][channel.channel] = {};
 		asm volatile("mbar" ::: "memory");
 		RestoreExternalInterrupts(machineState);
 

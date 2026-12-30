@@ -15,7 +15,8 @@ namespace EmbeddedIOServices
 	{
 		
 	}
-	void DigitalService::AttachInterrupt(digitalpin_t pin, callback_t callBack)
+	void DigitalService::AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
 		
 	}

@@ -3,6 +3,7 @@
 #include "DigitalService_ATTiny427Expander.h"
 #include "ATTiny427_ExpanderService.h"
 #include "PinDirection.h"
+#include "MockTimerService.h"
 #include <cstring>
 #include <memory>
 
@@ -23,6 +24,7 @@ namespace ATTiny427_DigitalServiceTests
     {
     protected:
         TestCase testCase;
+        StrictMock<MockTimerService> timer;
         std::unique_ptr<ATTiny427_ExpanderService> expanderService;
         std::unique_ptr<DigitalService_ATTiny427Expander> digitalService;
         uint8_t transmitBuffer[256];
@@ -245,9 +247,10 @@ namespace ATTiny427_DigitalServiceTests
 
         // Attach callback
         bool callbackCalled = false;
-        callback_t callback = [&callbackCalled]() { callbackCalled = true; };
-        
-        digitalService->AttachInterrupt(testCase.pin, callback);
+        digitalService->AttachInterrupt(testCase.pin, timer, [&](tick_t tick) {
+            EXPECT_EQ(4321u, tick);
+            callbackCalled = true;
+        });
 
         size = expanderService->Transmit(transmitBuffer);
         memset(transmitBuffer, 0, size); // Clear transmit buffer
@@ -262,9 +265,8 @@ namespace ATTiny427_DigitalServiceTests
             default: FAIL() << "Invalid pin number"; 
         }
 
+        EXPECT_CALL(timer, GetTick()).WillOnce(Return(4321));
         expanderService->Receive(transmitBuffer, size);
-        
-        // Callback should not be called after detach
         ASSERT_TRUE(callbackCalled) << "Callback should be called after attach";
     }
 
@@ -277,8 +279,7 @@ namespace ATTiny427_DigitalServiceTests
         expanderService->Transmit(transmitBuffer);
 
         // Attach a callback
-        callback_t dummyCallback = []() {};
-        digitalService->AttachInterrupt(testCase.pin, dummyCallback);
+        digitalService->AttachInterrupt(testCase.pin, timer, [](tick_t) {});
 
         // Detach should not throw
         ASSERT_NO_THROW(digitalService->DetachInterrupt(testCase.pin));
@@ -296,9 +297,10 @@ namespace ATTiny427_DigitalServiceTests
 
         // Attach callback
         bool callbackCalled = false;
-        callback_t callback = [&callbackCalled]() { callbackCalled = true; };
-        
-        digitalService->AttachInterrupt(testCase.pin, callback);
+        digitalService->AttachInterrupt(testCase.pin, timer, [&](tick_t tick) {
+            EXPECT_EQ(4321u, tick);
+            callbackCalled = true;
+        });
         digitalService->DetachInterrupt(testCase.pin);
 
         size = expanderService->Transmit(transmitBuffer);

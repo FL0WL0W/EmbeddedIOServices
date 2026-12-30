@@ -198,20 +198,21 @@ namespace EmbeddedIOServices
 			}
 		}
 	}
-	void DigitalService_ATTiny427Expander::AttachInterrupt(digitalpin_t pin, callback_t callBack)
+	void DigitalService_ATTiny427Expander::AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
 		const DigitalPort_ATTiny427Expander DigitalPort = PinToDigitalPort(pin);
 		const DigitalPin_ATTiny427Expander DigitalPin = PinToDigitalPin(pin);
 		switch(DigitalPort)
 		{
 			case PORTA:
-				_PORTAInterruptList.push_front(DigitalInterrupt_ATTiny427Expander(DigitalPin, callBack));
+				_PORTAInterruptList.emplace_front(DigitalPin, DigitalInterrupt{timerService, std::move(callBack)});
 				break;
 			case PORTB:
-				_PORTBInterruptList.push_front(DigitalInterrupt_ATTiny427Expander(DigitalPin, callBack));
+				_PORTBInterruptList.emplace_front(DigitalPin, DigitalInterrupt{timerService, std::move(callBack)});
 				break;
 			case PORTC:
-				_PORTCInterruptList.push_front(DigitalInterrupt_ATTiny427Expander(DigitalPin, callBack));
+				_PORTCInterruptList.emplace_front(DigitalPin, DigitalInterrupt{timerService, std::move(callBack)});
 				break;
 		}
 	}

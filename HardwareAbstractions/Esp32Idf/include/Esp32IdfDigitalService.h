@@ -11,13 +11,14 @@ namespace Esp32
 	class Esp32IdfDigitalService : public EmbeddedIOServices::IDigitalService
 	{
 	protected: 
-		static EmbeddedIOServices::callback_t ExternalInterruptCallback[GPIO_NUM_MAX];
+		static EmbeddedIOServices::DigitalInterrupt ExternalInterruptCallback[GPIO_NUM_MAX];
 		static gpio_hal_context_t hal;
 	public:
 		void InitPin(uint16_t pin, EmbeddedIOServices::PinDirection direction);
 		bool Read(uint16_t pin);
 		void Write(uint16_t pin, bool value);
-		void AttachInterrupt(uint16_t pin, EmbeddedIOServices::callback_t);
+		void AttachInterrupt(uint16_t pin, EmbeddedIOServices::ITimerService &timerService,
+			EmbeddedIOServices::digital_interrupt_callback_t callBack) override;
 		void DetachInterrupt(uint16_t pin);
 
 		static void DigitalInterrupt(void *arg);

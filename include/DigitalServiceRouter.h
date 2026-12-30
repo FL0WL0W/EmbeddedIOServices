@@ -30,10 +30,11 @@ namespace EmbeddedIOServices
             this->template Forward<&IDigitalService::Write>(pin, PinAccess::Output, value);
         }
 
-        void AttachInterrupt(digitalpin_t pin, callback_t callBack) override
+        void AttachInterrupt(digitalpin_t pin, ITimerService &timerService,
+            digital_interrupt_callback_t callBack) override
         {
             this->template Forward<&IDigitalService::AttachInterrupt>(
-                pin, PinAccess::Input, std::move(callBack));
+                pin, PinAccess::Input, timerService, std::move(callBack));
         }
 
         void DetachInterrupt(digitalpin_t pin) override

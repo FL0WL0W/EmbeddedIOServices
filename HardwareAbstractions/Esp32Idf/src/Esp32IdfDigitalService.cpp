@@ -9,7 +9,7 @@ using namespace EmbeddedIOServices;
 
 namespace Esp32
 {
-	EmbeddedIOServices::callback_t Esp32IdfDigitalService::ExternalInterruptCallback[GPIO_NUM_MAX];
+	EmbeddedIOServices::DigitalInterrupt Esp32IdfDigitalService::ExternalInterruptCallback[GPIO_NUM_MAX];
 	gpio_hal_context_t Esp32IdfDigitalService::hal = {GPIO_HAL_GET_HW(GPIO_PORT_0)};
 
 	void Esp32IdfDigitalService::InitPin(uint16_t pin, PinDirection direction)
@@ -49,9 +49,10 @@ namespace Esp32
         gpio_ll_set_level(hal.dev, static_cast<gpio_num_t>(pin), value);
 	}
 
-	void Esp32IdfDigitalService::AttachInterrupt(uint16_t pin, callback_t callBack)
+	void Esp32IdfDigitalService::AttachInterrupt(uint16_t pin, ITimerService &timerService,
+		digital_interrupt_callback_t callBack)
 	{
-		if (pin == 0xFFFF)
+		if (pin >= GPIO_NUM_MAX)
 			return;
 		
 		gpio_install_isr_service(ESP_INTR_FLAG_LEVEL3);
@@ -61,16 +62,17 @@ namespace Esp32
     	gpio_set_intr_type(gpio_num, GPIO_INTR_ANYEDGE);
     	gpio_intr_enable(gpio_num);
 
-		ExternalInterruptCallback[pin] = callBack;
+		ExternalInterruptCallback[pin] = {timerService, std::move(callBack)};
     	gpio_isr_handler_add((gpio_num_t)pin, DigitalInterrupt, (void *)pin);
 	}
 
 	void Esp32IdfDigitalService::DetachInterrupt(uint16_t pin)
 	{
-		if (pin == 0xFFFF)
+		if (pin >= GPIO_NUM_MAX)
 			return;
 		
     	gpio_hal_intr_disable(&hal, static_cast<gpio_num_t>(pin));
+		ExternalInterruptCallback[pin] = {};
 	}
 
 	void IRAM_ATTR Esp32IdfDigitalService::DigitalInterrupt(void *arg) 
