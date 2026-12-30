@@ -1,7 +1,6 @@
 #include "stdint.h"
 #include "CallBack.h"
-#include <forward_list>
-#include <map>
+#include <cstddef>
 #include "CircularBuffer.h"
 
 #ifndef ITIMERSERVICE_H
@@ -41,16 +40,15 @@ namespace EmbeddedIOServices
 			Task(callBack, false)
 		{ }
 
-	};
+		// Pending updates and the timer queue both refer to this task by address.
+		Task(const Task &) = delete;
+		Task &operator=(const Task &) = delete;
 
-	struct TickCompare
-	{
-		bool operator()(tick_t a, tick_t b) const
-		{
-			return ((a - b) & 0x80000000U) != 0;
-		}
+	private:
+		friend class ITimerService;
+		Task *_previous = nullptr;
+		Task *_next = nullptr;
 	};
-	typedef std::multimap<tick_t, Task *, TickCompare> TaskMap;
 
 	class ITimerService
 	{
@@ -60,23 +58,24 @@ namespace EmbeddedIOServices
 		//// the minimum time it takes to execute a task after scheduling
 		uint16_t _minTick = 0;
 
-		inline void ExecuteAwaitingTasks() {
-			TaskMap::iterator next;
-			while ((next = _taskMap.begin()) != _taskMap.end() && TickLessThanEqualToTick(next->first - _minTick, GetTick()))
-			{
-				while(TickLessThanTick(next->second->ExecutedTick = GetTick(), next->first)) ;
-				next->second->Scheduled = false;
-				next->second->CallBack();
-				if((next->second)->DeleteAfterExecution)
-					delete next->second;
+		// Only the timer interrupt changes the deadline-ordered list.
+		Task *_firstTask = nullptr;
+		Task *_lastTask = nullptr;
 
-				_taskMap.erase(next);
-			}
-		}
+		void Unlink(Task *task);
+		void Schedule(Task *task, tick_t tick);
+		void ExecuteAwaitingTasks();
 
 	protected:
-		//// Stores all of the scheduled tasks in order of execution
-		TaskMap _taskMap;
+		// Inspect only while timer interrupts are stopped.
+		std::size_t PendingTaskCount() const
+		{
+			std::size_t count = 0;
+			for (const Task *task = _firstTask; task; task = task->_next)
+				++count;
+			return count;
+		}
+
 		struct TaskUpdate
 		{
 			Task *task;
@@ -131,6 +130,8 @@ namespace EmbeddedIOServices
 		 * @brief Schedules a task to be called at the specified tick. Tasks are non recurring and will be 
 		 * deleted if DeleteAfterExecution is set durring the creation of the task. Tasks may be unscheduled 
 		 * by calling the UnScheduleTask method or may be rescheduled by calling this method again.
+		 * A task must stay at the same address and belong to one timer until
+		 * execution or cancellation and all queued updates have completed.
 		 * @param task pointer to the task to be scheduled
 		 * @param tick The tick where task should be executed
 		 */

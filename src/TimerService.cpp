@@ -9,7 +9,7 @@ namespace EmbeddedIOServices
 	{
 		// Startup only: interrupts must be enabled, and this timer must have no
 		// application tasks, pending updates, or other producers during calibration.
-		constexpr unsigned BackgroundTaskCount = 100; // Representative loaded task map.
+		constexpr unsigned BackgroundTaskCount = 100; // Representative loaded task queue.
 		constexpr unsigned NewTaskCount = 4;
 		constexpr unsigned SampleCount = 16;
 		// Four reschedules + four inserts fill the eight-slot buffer.
@@ -98,7 +98,7 @@ namespace EmbeddedIOServices
 		const tick_t batchSpan = std::max<tick_t>(GetTick() - started, 1U);
 		clearList();
 
-		// With minTick still zero, place the probe in the active map BEFORE filling
+		// With minTick still zero, place the probe in the active queue BEFORE filling
 		// the buffer. Sweep the early kick across the batch: a deadline crossed by
 		// an update is noticed by ExecuteAwaitingTasks() immediately after it.
 		// Measure execution lateness, not time spent waiting behind queued requests.
@@ -142,46 +142,102 @@ namespace EmbeddedIOServices
 		// Both fields are 16-bit: saturation means the measured budget will not fit.
 	}
 
+	void ITimerService::Unlink(Task *task)
+	{
+		if (task->_previous)
+			task->_previous->_next = task->_next;
+		else
+			_firstTask = task->_next;
+
+		if (task->_next)
+			task->_next->_previous = task->_previous;
+		else
+			_lastTask = task->_previous;
+
+		task->_previous = nullptr;
+		task->_next = nullptr;
+	}
+
+	void ITimerService::Schedule(Task *task, tick_t tick)
+	{
+		Task *previous = _lastTask;
+		if (task->Scheduled)
+		{
+			// Most deadline changes leave the task between the same neighbors.
+			previous = task->_previous;
+			Task *next = task->_next;
+			if ((!previous || TickLessThanEqualToTick(previous->ScheduledTick, tick)) &&
+				(!next || TickLessThanTick(tick, next->ScheduledTick)))
+			{
+				task->ScheduledTick = tick;
+				return;
+			}
+
+			Unlink(task);
+			// A rescheduled task goes after any others at its new deadline.
+			while (next && TickLessThanEqualToTick(next->ScheduledTick, tick))
+			{
+				previous = next;
+				next = next->_next;
+			}
+		}
+		else if (_firstTask && TickLessThanTick(tick, _firstTask->ScheduledTick))
+			previous = nullptr;
+
+		while (previous && TickLessThanTick(tick, previous->ScheduledTick))
+			previous = previous->_previous;
+
+		Task *next = previous ? previous->_next : _firstTask;
+		task->ScheduledTick = tick;
+		task->_previous = previous;
+		task->_next = next;
+		if (previous)
+			previous->_next = task;
+		else
+			_firstTask = task;
+		if (next)
+			next->_previous = task;
+		else
+			_lastTask = task;
+		task->Scheduled = true;
+	}
+
+	inline void ITimerService::ExecuteAwaitingTasks()
+	{
+		while (_firstTask && TickLessThanEqualToTick(_firstTask->ScheduledTick - _minTick, GetTick()))
+		{
+			Task *task = _firstTask;
+			while (TickLessThanTick(task->ExecutedTick = GetTick(), task->ScheduledTick)) ;
+			Unlink(task);
+			task->Scheduled = false;
+			const bool deleteAfterExecution = task->DeleteAfterExecution;
+			task->CallBack();
+			if (deleteAfterExecution)
+				delete task;
+		}
+	}
+
 	void ITimerService::ReturnCallBack()
 	{
 		ExecuteAwaitingTasks();
 
-		//handle task updates
 		uint8_t command;
 		TaskUpdate taskUpdate;
-		while((command = _taskUpdateBuffer.Pop(taskUpdate)) != 0U)
+		while ((command = _taskUpdateBuffer.Pop(taskUpdate)) != 0U)
 		{
-			// find and remove task from multimap
-			const auto range = _taskMap.equal_range(taskUpdate.task->ScheduledTick);
-			const auto currentLocation = std::find_if(range.first, range.second, [taskUpdate](const auto& entry) { return entry.second == taskUpdate.task; });
-			
-			if(command == 1U)
-			{				
-				//schedule
-				taskUpdate.task->ScheduledTick = taskUpdate.tick;
-				taskUpdate.task->Scheduled = true;
-				if (currentLocation != range.second)
-				{
-					auto node = _taskMap.extract(currentLocation);
-					node.key() = taskUpdate.tick;
-					_taskMap.insert(std::move(node));
-				}
-				else
-				{
-					_taskMap.insert({taskUpdate.tick, taskUpdate.task});
-				}
-			}
-			else if(command == 2U)
+			Task *task = taskUpdate.task;
+			if (command == 1U)
+				Schedule(task, taskUpdate.tick);
+			else if (command == 2U && task->Scheduled)
 			{
-				if (currentLocation != range.second)
-					_taskMap.erase(currentLocation);
-				taskUpdate.task->Scheduled = false;
+				Unlink(task);
+				task->Scheduled = false;
 			}
 
 			ExecuteAwaitingTasks();
 		}
-		if(_taskMap.size() > 0)
-			ScheduleCallBack(_taskMap.begin()->first - _latency);
+		if (_firstTask)
+			ScheduleCallBack(_firstTask->ScheduledTick - _latency);
 	}
 
 	void ITimerService::ScheduleCallBack(callback_t callBack, tick_t tick)
