@@ -76,7 +76,13 @@ namespace
 #endif
 
 	EmbeddedIOServices::DigitalInterrupt SIUInterruptCallbacks[ExternalInterruptCount];
-	EmbeddedIOServices::DigitalInterrupt ETPUInterruptCallbacks[2][32];
+	struct ETPUInterrupt
+	{
+		EmbeddedIOServices::ITimerService *timer;
+		EmbeddedIOServices::digital_interrupt_callback_t callback;
+	};
+	ETPUInterrupt ETPUInterruptCallbacks[2][32];
+
 	bool IsPinInRange(EmbeddedIOServices::digitalpin_t pin)
 	{
 		return pin < PinCount;
@@ -153,7 +159,8 @@ namespace
 		}
 	}
 
-	void ServiceETPUInterrupt(std::uint8_t engine, std::uint8_t channel)
+	// Keep one copy of the capture and dispatch path across all 64 vectors.
+	[[gnu::noinline]] void ServiceETPUInterrupt(std::uint8_t engine, std::uint8_t channel)
 	{
 		const std::uint32_t mask = 1UL << channel;
 		if (engine == 0U)
@@ -171,7 +178,9 @@ namespace
 			ETPU.CDTROSR_B.R = mask;
 		}
 		asm volatile("mbar" ::: "memory");
-		ETPUInterruptCallbacks[engine][channel]();
+		const auto &input = ETPUInterruptCallbacks[engine][channel];
+		if (input.callback)
+			input.callback(MPC5xxx::MPC5xxxETPUService::InputCapture(engine * 32U + channel, *input.timer));
 	}
 }
 
@@ -311,7 +320,7 @@ namespace MPC5xxx
 		}
 
 		machineState = DisableExternalInterrupts();
-		ETPUInterruptCallbacks[channel.engine][channel.channel] = {timerService, std::move(callBack)};
+		ETPUInterruptCallbacks[channel.engine][channel.channel] = {&timerService, std::move(callBack)};
 		if (channel.engine == 0U)
 		{
 			ETPU.CISR_A.R = mask;
@@ -352,7 +361,7 @@ namespace MPC5xxx
 
 		const ETPUChannel channel = PinToETPUChannel(pin);
 		if (!channel.valid || !MPC5xxxETPUService::Initialized() ||
-			!ETPUInterruptCallbacks[channel.engine][channel.channel]) return;
+			!ETPUInterruptCallbacks[channel.engine][channel.channel].callback) return;
 		const std::uint32_t machineState = DisableExternalInterrupts();
 		const std::uint32_t mask = 1UL << channel.channel;
 		const std::size_t hardwareChannel = channel.engine == 0U ? channel.channel : channel.channel + 64U;

@@ -3,14 +3,30 @@
 #include "MPC5xxxSystemClockService.h"
 #include "MPC5xxx.h"
 #include "ETPUPulse.h"
+#include "ETPUTimeBase.h"
 
 namespace
 {
     using namespace MPC5xxx::PulseCode;
     constexpr unsigned GlobalWords = 4;
-    constexpr uint32_t Mask = 0xffffff;
-    constexpr uint32_t HalfRange = 0x800000;
-    constexpr unsigned Divider = 16; // TCR1 = system clock / 2 / 8
+    using namespace MPC5xxx::ETPUTimeBase;
+
+    // Extend Set 1 GPIO's transition thread. In single match/single transition
+    // mode ERT_A holds Capture1 at thread entry. Publish it before returning
+    // to the original latch clear, interrupt request and pin history update.
+    constexpr unsigned GPIOTransition = 0x122;
+    constexpr unsigned CaptureBase = Base + sizeof(Code) / sizeof(*Code);
+    constexpr uint32_t CaptureCode[] = {
+        Move(ERTA, ToP),
+        Store(MPC5xxx::ETPUGPIOCode::CaptureWord),
+        Branch(Never, GPIOTransition, false)
+    };
+    constexpr unsigned TransitionWords[] = {6, 7, 14};
+    constexpr uint32_t TransitionEntries(unsigned address)
+    {
+        return (0x4000u | address) * 0x10001u; // two standard entries, ME set
+    }
+    static_assert(MPC5xxx::ETPUGPIOCode::CaptureWord < FrameWords);
     static_assert(FrameWords % 2 == 0 && GlobalWords + 64 * FrameWords <= 1024);
     bool ETPUInitialized = false;
     bool ETPUInitializationInProgress = false;
@@ -95,14 +111,22 @@ namespace MPC5xxx
 
         const std::size_t codeBytes = MPC5xxx::ETPUGPIOCode::CodeWordCount * sizeof(std::uint32_t);
         const std::size_t codeRAMBytes = (static_cast<std::size_t>(ETPU.MCR.B.SCMSIZE) + 1U) * 2048U;
-        if (ETPUGPIOCode::CodeWordCount < (Function + 1) * 16 ||
-            codeBytes > Base * 4U || Base * 4U + sizeof(Code) > codeRAMBytes ||
+        if (ETPUGPIOCode::CodeWordCount <= GPIOTransition ||
+            codeBytes > Base * 4U || CaptureBase * 4U + sizeof(CaptureCode) > codeRAMBytes ||
             ETPUGPIOCode::GlobalWordCount > GlobalWords)
         {
             ETPUInitializationInProgress = false;
             return false;
         }
 
+        for (unsigned word : TransitionWords)
+        {
+            if (ETPUGPIOCode::Code[word] != TransitionEntries(GPIOTransition))
+            {
+                ETPUInitializationInProgress = false;
+                return false;
+            }
+        }
         for (unsigned i = 0; i < 16; ++i)
         {
             if (ETPUGPIOCode::Code[Function * 16 + i] != 0)
@@ -132,6 +156,10 @@ namespace MPC5xxx
             codeRAM[Function * 16 + i / 2] = (Entry(i) << 16) | Entry(i + 1);
         for (unsigned i = 0; i < sizeof(Code) / sizeof(*Code); ++i)
             codeRAM[Base + i] = Code[i];
+        for (unsigned word : TransitionWords)
+            codeRAM[word] = TransitionEntries(CaptureBase);
+        for (unsigned i = 0; i < sizeof(CaptureCode) / sizeof(*CaptureCode); ++i)
+            codeRAM[CaptureBase + i] = CaptureCode[i];
         asm volatile("mbar" ::: "memory");
         // Close code RAM access and leave GTBE off. MDIS is write-protected
         // while VIS is set. Channel registers require running engine clocks.
@@ -330,6 +358,14 @@ namespace MPC5xxx
         _inverted[channel / 32] &= ~mask;
     }
 
+    IETPUService::Tick MPC5xxxETPUService::InputCapture(uint16_t channel, EmbeddedIOServices::ITimerService &timer)
+    {
+        // Standalone GPIO users may register a timer unrelated to the eTPU.
+        if (&timer != _timer || channel >= 64) return timer.GetTick();
+        const uint32_t capture = Frame(channel)[ETPUGPIOCode::CaptureWord];
+        return Expand(capture, _offset[channel / 32], timer.GetTick());
+    }
+
     IETPUService::Capture MPC5xxxETPUService::Captures(uint16_t channel) const
     {
         if (!Claimed(channel)) return {};
@@ -344,11 +380,8 @@ namespace MPC5xxx
             off = frame[Off];
         } while (sequence != frame[Sequence]);
         const Tick now = _timer->GetTick();
-        const auto expand = [&](uint32_t tcr) {
-            const Tick value = (tcr - _offset[channel / 32]) * Divider;
-            return now - ((now - value) & (Divider * (Mask + 1) - 1));
-        };
-        return {expand(on), expand(off), sequence & Mask};
+        const auto offset = _offset[channel / 32];
+        return {Expand(on, offset, now), Expand(off, offset, now), sequence & Mask};
     }
 
     bool MPC5xxxETPUService::Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse)

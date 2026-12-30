@@ -11,6 +11,7 @@ namespace MPC5xxx
         static bool Initialize();
         static bool Initialized();
         static volatile uint32_t *Frame(uint16_t channel);
+        static Tick InputCapture(uint16_t channel, EmbeddedIOServices::ITimerService &timer);
         bool Synchronize(EmbeddedIOServices::ITimerService &timer) override;
         bool Write(uint16_t channel, bool high) override;
         bool Read(uint16_t channel) const override;
@@ -26,9 +27,10 @@ namespace MPC5xxx
         bool TestPulse(uint16_t channel);
 
     private:
-        EmbeddedIOServices::ITimerService *_timer = nullptr;
-        uint32_t _offset[2]{};
-        uint32_t _frequency = 0;
+        // The two hardware time bases are shared by GPIO interrupts and pulse outputs.
+        inline static EmbeddedIOServices::ITimerService *_timer = nullptr;
+        inline static uint32_t _offset[2]{};
+        inline static uint32_t _frequency = 0;
         uint32_t _claimed[2]{};
         uint32_t _inverted[2]{};
         uint32_t _pwm[2]{};

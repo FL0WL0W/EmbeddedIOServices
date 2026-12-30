@@ -16,7 +16,9 @@ namespace MPC5xxx
 		constexpr std::uint32_t MiscSignature = 0x019FF9F8U;
 		constexpr std::uint8_t FunctionNumber = 0U;
 		constexpr std::uint8_t InputEitherEdgesHSR = 2U;
-		constexpr std::uint16_t ParameterBytes = 16U;
+		// The loader extends the four Set 1 parameters with a TCR1 capture.
+		constexpr std::uint16_t CaptureWord = 4U;
+		constexpr std::uint16_t ParameterBytes = (CaptureWord + 1) * sizeof(std::uint32_t);
 	}
 }
 

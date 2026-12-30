@@ -23,7 +23,7 @@ namespace MPC5xxx::PulseCode
     // Formats D2 (transfer a 24-bit parameter via P), B7 (24-bit ALU)
     // and E4 (absolute branch, flush delay slot).
     constexpr uint32_t Load(Parameter p) { return 0xcfeffa80 | p; }
-    constexpr uint32_t Store(Parameter p) { return 0xcffffa80 | p; }
+    constexpr uint32_t Store(unsigned p) { return 0xcffffa80 | p; }
     constexpr uint32_t Clear(Parameter p) { return 0xcffffa00 | p; }
     enum Source { ERTB = 3, P = 8, A = 9, ERTA = 14, Zero = 15 };
     enum Destination { ToA, ToSR, ToERTA, ToERTB, ToDIOB, ToP = 7, Discard = 15 };
