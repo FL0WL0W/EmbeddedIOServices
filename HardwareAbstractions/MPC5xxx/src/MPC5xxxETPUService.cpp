@@ -15,7 +15,7 @@ namespace
     // mode ERT_A holds Capture1 at thread entry. Publish it before returning
     // to the original latch clear, interrupt request and pin history update.
     constexpr unsigned GPIOTransition = 0x122;
-    constexpr unsigned CaptureBase = Base + sizeof(Code) / sizeof(*Code);
+    constexpr unsigned CaptureBase = Base + Code.size();
     constexpr uint32_t CaptureCode[] = {
         Move(ERTA, ToP),
         Store(MPC5xxx::ETPUGPIOCode::CaptureWord),
@@ -27,7 +27,12 @@ namespace
         return (0x4000u | address) * 0x10001u; // two standard entries, ME set
     }
     static_assert(MPC5xxx::ETPUGPIOCode::CaptureWord < FrameWords);
-    static_assert(FrameWords % 2 == 0 && GlobalWords + 64 * FrameWords <= 1024);
+    constexpr unsigned QueueBase = GlobalWords + 64 * FrameWords;
+    // Eight 30-word slots. A queue exceeding five total pulses uses two.
+    constexpr unsigned SlotWords = QueueWords(4);
+    static_assert(FrameWords % 2 == 0 && SlotWords % 2 == 0);
+    static_assert(MaxFollowing == MPC5xxx::IETPUService::MaxFollowing);
+    static_assert(QueueWords(MaxFollowing) <= 2 * SlotWords && QueueBase + 8 * SlotWords <= 1024);
     bool ETPUInitialized = false;
     bool ETPUInitializationInProgress = false;
 
@@ -57,13 +62,26 @@ namespace
         return false;
     }
 
+    unsigned FrameOffset(unsigned channel)
+    {
+        return GlobalWords + FrameWords * channel;
+    }
+
+    // Claimed channels can have an extended frame. Their CPBA is fixed
+    // from acquisition through release.
+    volatile uint32_t *PulseFrame(unsigned channel)
+    {
+        return &ETPU_DATA_RAM + Registers(channel).CR.B.CPBA * 2U;
+    }
+
     // ETPURM 12.4.3: select function and post init with priority disabled.
-    bool Configure(unsigned channel, bool pwm, bool high)
+    bool Configure(unsigned channel, bool pwm, bool high, unsigned frameOffset = 0)
     {
         auto &reg = Registers(channel);
         reg.CR.B.CPR = 0;
-        const unsigned cpba = (GlobalWords + FrameWords * channel) / 2;
-        reg.CR.R = cpba | (pwm ? 0x01010000u : Function << 16);
+        const unsigned cpba = (frameOffset ? frameOffset : FrameOffset(channel)) / 2;
+        const unsigned function = frameOffset ? QueueFunction : Function;
+        reg.CR.R = cpba | (pwm ? 0x01010000u : function << 16);
         reg.SCR.R = pwm ? 1 : 0;
         reg.HSRR.R = pwm || high ? High : Low;
         reg.CR.B.CPR = pwm ? 2 : 3;
@@ -78,7 +96,7 @@ namespace MPC5xxx
 
     volatile uint32_t *MPC5xxxETPUService::Frame(uint16_t channel)
     {
-        return &ETPU_DATA_RAM + GlobalWords + channel * FrameWords;
+        return &ETPU_DATA_RAM + FrameOffset(channel);
     }
 
     bool MPC5xxxETPUService::Initialize()
@@ -129,7 +147,7 @@ namespace MPC5xxx
         }
         for (unsigned i = 0; i < 16; ++i)
         {
-            if (ETPUGPIOCode::Code[Function * 16 + i] != 0)
+            if (ETPUGPIOCode::Code[Function * 16 + i] || ETPUGPIOCode::Code[QueueFunction * 16 + i])
             {
                 ETPUInitializationInProgress = false;
                 return false;
@@ -153,8 +171,11 @@ namespace MPC5xxx
             codeRAM[word] = 0U;
 
         for (unsigned i = 0; i < 32; i += 2)
+        {
             codeRAM[Function * 16 + i / 2] = (Entry(i) << 16) | Entry(i + 1);
-        for (unsigned i = 0; i < sizeof(Code) / sizeof(*Code); ++i)
+            codeRAM[QueueFunction * 16 + i / 2] = (Entry(i, true) << 16) | Entry(i + 1, true);
+        }
+        for (unsigned i = 0; i < Code.size(); ++i)
             codeRAM[Base + i] = Code[i];
         for (unsigned word : TransitionWords)
             codeRAM[word] = TransitionEntries(CaptureBase);
@@ -340,9 +361,30 @@ namespace MPC5xxx
             if (_pwm[channel / 32] & (1u << (channel % 32))) Write(channel, false);
     }
 
-    bool MPC5xxxETPUService::Acquire(uint16_t channel, bool activeLow)
+    bool MPC5xxxETPUService::Acquire(uint16_t channel, bool activeLow, unsigned following)
     {
-        if (channel >= 64 || !Write(channel, activeLow)) return false;
+        if (following > MaxFollowing || channel >= 64 || !Write(channel, activeLow)) return false;
+        if (following)
+        {
+            unsigned slots = QueueWords(following) > SlotWords ? 3u : 1u;
+            unsigned offset = QueueBase;
+            while (_queueSlots & slots)
+            {
+                slots <<= 1;
+                offset += SlotWords;
+            }
+            if (slots > 0xff) return false;
+            (&ETPU_DATA_RAM)[offset + LiveCount] = 0;
+            if (!Configure(channel, false, activeLow, offset))
+            {
+                Configure(channel, false, activeLow);
+                return false;
+            }
+            // The ordinary channel frame is unused until Release.
+            Frame(channel)[0] = slots;
+            Frame(channel)[1] = following;
+            _queueSlots |= slots;
+        }
         const auto mask = 1u << (channel % 32);
         _claimed[channel / 32] |= mask;
         if (activeLow) _inverted[channel / 32] |= mask;
@@ -353,7 +395,9 @@ namespace MPC5xxx
     {
         if (!Claimed(channel)) return;
         const auto mask = 1u << (channel % 32);
+        const auto slots = Registers(channel).CR.B.CFS == QueueFunction ? Frame(channel)[0] : 0;
         if (!Wait(channel) || !Configure(channel, false, _inverted[channel / 32] & mask)) return;
+        _queueSlots &= ~slots;
         _claimed[channel / 32] &= ~mask;
         _inverted[channel / 32] &= ~mask;
     }
@@ -369,7 +413,7 @@ namespace MPC5xxx
     IETPUService::Capture MPC5xxxETPUService::Captures(uint16_t channel) const
     {
         if (!Claimed(channel)) return {};
-        const auto frame = Frame(channel);
+        const auto frame = PulseFrame(channel);
         uint32_t sequence;
         uint32_t on;
         uint32_t off;
@@ -384,7 +428,8 @@ namespace MPC5xxx
         return {Expand(on, offset, now), Expand(off, offset, now), sequence & Mask};
     }
 
-    bool MPC5xxxETPUService::Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse)
+    bool MPC5xxxETPUService::Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse,
+                                      const Edges *next, unsigned count)
     {
         if (!Claimed(channel) || Registers(channel).HSRR.R) return false;
         const bool active = sequence & 1;
@@ -401,7 +446,31 @@ namespace MPC5xxx
         if (refresh ? !active : (!maximum || minimum > maximum ||
             maximum > (HalfRange - 1) * Divider)) return false;
         const auto offset = _offset[channel / 32];
-        auto frame = Frame(channel);
+        auto frame = PulseFrame(channel);
+        const bool queued = Registers(channel).CR.B.CFS == QueueFunction;
+        if (count)
+        {
+            if (!queued || count > Frame(channel)[1] || !next || fixed || refresh) return false;
+            Tick previous = pulse.Off;
+            unsigned available = 0;
+            for (; available < count; ++available)
+            {
+                const auto &edges = next[available];
+                if (static_cast<int32_t>(edges.On - previous) <= 0 ||
+                    edges.Off - edges.On < minimum || edges.Off - edges.On > maximum) return false;
+                // Keep an in-range prefix when cranking below the queue horizon.
+                if (!inRange(edges.On) || !inRange(edges.Off)) break;
+                previous = edges.Off;
+            }
+            count = available;
+            for (unsigned i = 0; i < count; ++i)
+            {
+                const auto &edges = next[count - i - 1];
+                frame[Start1 + 4 * i] = (edges.On / Divider + offset) & Mask;
+                frame[End1 + 4 * i] = (edges.Off / Divider + offset) & Mask;
+            }
+        }
+        if (queued) frame[Count] = count;
         frame[Start] = (pulse.On / Divider + offset) & Mask;
         frame[End] = (pulse.Off / Divider + offset) & Mask;
         const Tick lower = (minimum + Divider - 1) / Divider;
@@ -418,10 +487,11 @@ namespace MPC5xxx
     void MPC5xxxETPUService::Cancel(uint16_t channel)
     {
         if (!Claimed(channel) || !Wait(channel)) return;
-        auto frame = Frame(channel);
+        auto frame = PulseFrame(channel);
         const auto sequence = frame[Sequence];
-        if (sequence & 1) return;
-        frame[Expected] = sequence;
+        // An even sequence can be disarmed. If a dwell is active, clear
+        // its tail and let the existing off compare finish it.
+        frame[Expected] = (sequence + (sequence & 1U)) & Mask;
         frame[Command] = PulseCode::Cancel;
         asm volatile("mbar" ::: "memory");
         Registers(channel).HSRR.R = Submit;

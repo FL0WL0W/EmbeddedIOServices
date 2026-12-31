@@ -17,10 +17,11 @@ namespace MPC5xxx
         bool Read(uint16_t channel) const override;
         bool WritePWM(uint16_t channel, float period, float width) override;
         void ReadPWM(uint16_t channel, float &period, float &width) const override;
-        bool Acquire(uint16_t channel, bool activeLow) override;
+        bool Acquire(uint16_t channel, bool activeLow, unsigned following = 0) override;
         void Release(uint16_t channel) override;
         Capture Captures(uint16_t channel) const override;
-        bool Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse) override;
+        bool Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse,
+                      const Edges *next = nullptr, unsigned count = 0) override;
         void Cancel(uint16_t channel) override;
         void StopPWM();
         // The board must keep the test channel disconnected from all pads.
@@ -34,6 +35,7 @@ namespace MPC5xxx
         uint32_t _claimed[2]{};
         uint32_t _inverted[2]{};
         uint32_t _pwm[2]{};
+        uint8_t _queueSlots = 0;
         bool Claimed(uint16_t channel) const;
     };
 }

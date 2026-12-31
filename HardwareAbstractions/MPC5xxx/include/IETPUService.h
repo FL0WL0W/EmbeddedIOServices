@@ -11,6 +11,14 @@ namespace MPC5xxx
     public:
         using Tick = EmbeddedIOServices::tick_t;
         enum class Mode { ConstantPulseWidth, PreciseTimestamp, RefreshDeadline };
+        // A submission replaces the remaining queue. All following pulses
+        // share the same dwell bounds and have absolute timer timestamps.
+        static constexpr unsigned MaxFollowing = 8;
+        struct Edges
+        {
+            Tick On;
+            Tick Off;
+        };
         struct Pulse
         {
             Tick On;
@@ -34,13 +42,14 @@ namespace MPC5xxx
         virtual bool WritePWM(uint16_t channel, float period, float width) = 0;
         virtual void ReadPWM(uint16_t channel, float &period, float &width) const = 0;
 
-        virtual bool Acquire(uint16_t channel, bool activeLow) = 0;
+        virtual bool Acquire(uint16_t channel, bool activeLow, unsigned following = 0) = 0;
         virtual void Release(uint16_t channel) = 0;
         virtual Capture Captures(uint16_t channel) const = 0;
         // Reject a stale update if an edge occurred since reading Captures.
-        // While active, update only the closing edge. Cancel leaves an
-        // already started pulse to finish with its programmed limits.
-        virtual bool Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse) = 0;
+        // While active, preserve the captured start and update the closing
+        // edge and tail. Cancel drops the tail and lets that pulse finish.
+        virtual bool Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse,
+                              const Edges *next = nullptr, unsigned count = 0) = 0;
         virtual void Cancel(uint16_t channel) = 0;
     };
 }

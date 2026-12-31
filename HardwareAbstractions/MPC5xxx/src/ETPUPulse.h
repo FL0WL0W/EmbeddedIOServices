@@ -1,8 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
-// eTPU1, standard entry table, function 3 in the unused part of Set 1.
+// eTPU1, standard entry table, functions 3 and 4 in the unused part of Set 1.
 // Word addresses and field encodings follow ETPURM chapters 7 and 9.
 // ME=0 keeps a match from racing its own thread. The host owns the command
 // until HSR clears. Only the eTPU writes live parameters and edge captures.
@@ -12,17 +13,23 @@ namespace MPC5xxx::PulseCode
     {
         Start, End, Minimum, Maximum, Expected, Command,
         LiveEnd, LiveMinimum, LiveMaximum, Sequence, On, Off,
-        PWMPeriod, PWMWidth, FrameWords
+        FrameWords,
+        // Set 1 PWM uses six words and never runs alongside the pulse code.
+        PWMPeriod = On, PWMWidth = Off,
+        Count = FrameWords, LiveCount, Start1, End1, LiveStart1, LiveEnd1
     };
     enum Action { Cancel, Arm, Adjust, Extend };
     constexpr unsigned Function = 3;
+    constexpr unsigned QueueFunction = 4;
+    constexpr unsigned MaxFollowing = 8;
+    constexpr unsigned QueueWords(unsigned following) { return Start1 + 4 * following; }
     constexpr unsigned Submit = 5;
     constexpr unsigned Low = 6;
     constexpr unsigned High = 7;
 
     // Formats D2 (transfer a 24-bit parameter via P), B7 (24-bit ALU)
     // and E4 (absolute branch, flush delay slot).
-    constexpr uint32_t Load(Parameter p) { return 0xcfeffa80 | p; }
+    constexpr uint32_t Load(unsigned p) { return 0xcfeffa80 | p; }
     constexpr uint32_t Store(unsigned p) { return 0xcffffa80 | p; }
     constexpr uint32_t Clear(Parameter p) { return 0xcffffa00 | p; }
     enum Source { ERTB = 3, P = 8, A = 9, ERTA = 14, Zero = 15 };
@@ -32,6 +39,7 @@ namespace MPC5xxx::PulseCode
         return 0x7ff00fff | (s << 16) | (d << 12);
     }
     constexpr uint32_t Increment = Move(P, ToP) & ~(1u << 25);
+    constexpr uint32_t Decrement = Move(P, ToP) & ~(1u << 24) & ~4u; // P + ~0, set flags
     constexpr uint32_t Compare = 0x7c19fffb; // flags from A - P
     constexpr uint32_t Subtract = 0x7c380ffb; // A = P - A
     constexpr uint32_t Add = 0x7f383fff; // ERTB = P + A
@@ -60,7 +68,7 @@ namespace MPC5xxx::PulseCode
     constexpr unsigned UseMinimum = Clamp + 11;
     constexpr unsigned UseWidth = UseMinimum + 1;
 
-    constexpr uint32_t Code[] = {
+    constexpr uint32_t Single[] = {
         // Enable output buffer and drive inactive before selecting TCR1.
         0x4ff8fdfe, 0x49500fff, Branch(Never, Init, false), // A high, B low
         0x4ff8fbfe, 0x4a300fff,                            // A low, B high
@@ -103,19 +111,91 @@ namespace MPC5xxx::PulseCode
         Move(P, ToA), Load(On), Add & ~0x10000060u
     };
 
-    static_assert(Code[Request - Base] == Branch(PendingA, Done));
-    static_assert(Code[Disarm - Base] == (Disable & ~0x10000000u));
-    static_assert(Code[Rise - Base + 1] == Store(On));
-    static_assert(Code[Fall - Base + 1] == Store(Off));
-    static_assert(Code[Clamp - Base] == Load(On));
-    static_assert(UseWidth + 3 == Base + sizeof(Code) / sizeof(*Code));
+    static_assert(Single[Request - Base] == Branch(PendingA, Done));
+    static_assert(Single[Disarm - Base] == (Disable & ~0x10000000u));
+    static_assert(Single[Rise - Base + 1] == Store(On));
+    static_assert(Single[Fall - Base + 1] == Store(Off));
+    static_assert(Single[Clamp - Base] == Load(On));
+    static_assert(UseWidth + 3 == Base + sizeof(Single) / sizeof(*Single));
 
-    constexpr unsigned Entry(unsigned index)
+    // Queued channels share the original init, rise and dwell clamp.
+    // Unlike a normal pulse their parameter frame includes staging and live
+    // edge pairs. Never access a slot beyond the count sent by the host.
+    constexpr unsigned QueueRequest = UseWidth + 3;
+    constexpr unsigned QueueSubmit = QueueRequest + 12;
+    constexpr unsigned Copy = QueueSubmit + 11;
+    constexpr unsigned Apply = Copy + 8 * MaxFollowing;
+    constexpr unsigned QueueFall = Apply + 3;
+    constexpr unsigned Select = QueueFall + 11;
+    constexpr unsigned ArmSlot = Select + 2 * (MaxFollowing - 1);
+
+    constexpr auto BuildCode()
     {
-        if (index == 7) return Request;
+        std::array<uint32_t, ArmSlot + 4 * MaxFollowing - Base> code{};
+        unsigned pc = 0;
+        for (auto word : Single) code[pc++] = word;
+        constexpr uint32_t request[] = {
+            // Cancel always discards the tail. Only disable the compares
+            // if the channel is still idle at the expected even sequence.
+            Load(Command), Move(P, ToA) & ~4u, Branch(Equal, QueueSubmit, false),
+            Clear(LiveCount), Branch(PendingA, Done), Branch(PendingB, Done),
+            Load(Expected), Move(P, ToA), Load(Sequence), Compare, Branch(Equal, Disarm), Stop,
+            Branch(PendingA, Done), Branch(PendingB, Done),
+            Load(Expected), Move(P, ToA), Load(Sequence), Compare, Branch(Equal, Done, false),
+            Load(Count), Store(LiveCount), Move(P, ToA) & ~4u, Branch(Equal, Apply)
+        };
+        for (auto word : request) code[pc++] = word;
+        for (unsigned i = 0; i < MaxFollowing; ++i)
+        {
+            const unsigned offset = 4 * i;
+            code[pc++] = Load(Start1 + offset);
+            code[pc++] = Store(LiveStart1 + offset);
+            code[pc++] = Load(End1 + offset);
+            code[pc++] = Store(LiveEnd1 + offset);
+            code[pc++] = Move(A, ToP);
+            code[pc++] = Decrement;
+            code[pc++] = Branch(Equal, Apply);
+            code[pc++] = Move(P, ToA);
+        }
+        code[pc++] = Load(Command);
+        code[pc++] = Move(P, ToA);
+        code[pc++] = Branch(Never, Request + 10, false); // load live end and limits
+        constexpr uint32_t fall[] = {
+            Move(ERTB, ToP) & ~0x40u, Store(Off),
+            Load(Sequence), Increment, Store(Sequence),
+            Load(LiveCount), Move(P, ToA) & ~4u, Branch(Equal, Done),
+            Decrement, Store(LiveCount), Branch(Equal, ArmSlot)
+        };
+        for (auto word : fall) code[pc++] = word;
+        // Reverse order gives a constant-size pop with no parameter shifts.
+        for (unsigned i = 1; i < MaxFollowing; ++i)
+        {
+            code[pc++] = Decrement;
+            code[pc++] = Branch(Equal, ArmSlot + 4 * i);
+        }
+        for (unsigned i = 0; i < MaxFollowing; ++i)
+        {
+            code[pc++] = Load(LiveEnd1 + 4 * i);
+            code[pc++] = Store(LiveEnd);
+            code[pc++] = Load(LiveStart1 + 4 * i);
+            code[pc++] = MatchA;
+        }
+        return code;
+    }
+    constexpr auto Code = BuildCode();
+    static_assert(Code[Request + 10 - Base] == Load(End));
+    static_assert(Code[QueueSubmit - Base] == Branch(PendingA, Done));
+    static_assert(Code[Copy - Base] == Load(Start1));
+    static_assert(Code[QueueFall - Base + 1] == Store(Off));
+    static_assert(Code[ArmSlot - Base] == Load(LiveEnd1));
+    static_assert(Code.back() == MatchA);
+
+    constexpr unsigned Entry(unsigned index, bool queued = false)
+    {
+        if (index == 7) return queued ? QueueRequest : Request;
         if (index == 8) return InitLow;
         if (index == 9) return InitHigh;
-        if (index >= 12 && index < 16) return Fall;
+        if (index >= 12 && index < 16) return queued ? QueueFall : Fall;
         if (index >= 16 && index < 20) return Rise;
         return InitLow;
     }
