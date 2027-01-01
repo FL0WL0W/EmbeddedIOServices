@@ -15,7 +15,7 @@ namespace MPC5xxx
 	 * inputs also provide external-multiplexer channels 224 through 255.
 	 * Direct channels are converted by ADC0 and external-mux channels by ADC1.
 	 * Reserve FIFO 3 for setup, FIFOs 4/5 and eDMA channels 8-11 for scans.
-	 * InitPin runs during configuration and seeds the first value. Read never
+	 * InitPin extends a running scan and seeds the first value. Read never
 	 * waits for a conversion. The application owns pad multiplexing.
 	 */
 	class MPC5xxxAnalogService : public EmbeddedIOServices::IAnalogService
@@ -30,6 +30,9 @@ namespace MPC5xxx
 
 		// Configure both converters after clock setup and before the first InitPin().
 		void Initialize();
+		// Optional cleanup when discarding a tune. InitPin works independently.
+		bool ResetPins();
+		bool PinInitializationFailed() const { return _pinInitializationFailed; }
 		void InitPin(EmbeddedIOServices::analogpin_t pin) override;
 		float Read(EmbeddedIOServices::analogpin_t pin) override;
 
@@ -57,8 +60,9 @@ namespace MPC5xxx
 			bool ready = false;
 		};
 
+		bool AddPin(EmbeddedIOServices::analogpin_t pin);
 		bool StopScan(uint8_t fifo);
-		void StartScan(uint8_t fifo, Scan& scan);
+		bool StartScan(uint8_t fifo, Scan& scan);
 		volatile EDMA_tag& DMAController() const;
 		bool ExecuteCommand(uint32_t command, bool expectsResult, uint16_t& result);
 		void PrepareFifo();
@@ -68,6 +72,7 @@ namespace MPC5xxx
 
 		volatile EQADC_tag& _module;
 		float _referenceVoltage;
+		bool _pinInitializationFailed = false;
 		Scan _direct;
 		Scan _mux;
 		uint8_t _slots[256]{}; // one-based, zero means uninitialized

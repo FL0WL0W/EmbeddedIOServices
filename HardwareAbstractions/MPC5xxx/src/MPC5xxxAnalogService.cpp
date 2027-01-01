@@ -123,22 +123,39 @@ namespace MPC5xxx
 		const uint8_t tx = 2U * fifo;
 		const uint8_t rx = tx + 1U;
 		_module.CFCR[fifo].R = 0;
+		const uint32_t busy = 3U << (30U - 2U * fifo);
+		uint32_t remaining = WaitLimit;
+		while (_module.CFSR.R & busy)
+			if (!--remaining) return false;
+
+		// MPC5566 RM 19.5.4: IDLE only stops command transfers. Leave the
+		// original result DMA running until the ADC has retired its commands.
+		const Scan& scan = fifo == DirectFifo ? _direct : _mux;
+		if (scan.count)
+		{
+			// Queue one conversion on the same ADC into a separate result FIFO.
+			const uint32_t command = (scan.commands[0] & ~(0xFU << MessageTagShift))
+				| EndOfQueue | (SetupFifo << MessageTagShift);
+			uint16_t unused;
+			if (!ExecuteCommand(command, true, unused)) return false;
+			while (_module.FISR[fifo].B.RFCTR)
+				if (!--remaining) return false;
+		}
+
 		dma.CERQR.R = tx;
 		dma.CERQR.R = rx;
 		asm volatile("msync" ::: "memory");
-		const uint32_t busy = 3U << (30U - 2U * fifo);
-		uint32_t remaining = WaitLimit;
-		while ((_module.CFSR.R & busy) || dma.TCD[tx].ACTIVE || dma.TCD[rx].ACTIVE)
+		while (dma.TCD[tx].ACTIVE || dma.TCD[rx].ACTIVE)
 			if (!--remaining) return false;
 
 		_module.IDCR[fifo].R = 0;
-		_module.CFCR[fifo].R = InvalidateFifo;
 		_module.CFTCR[fifo].R = 0;
 		return true;
 	}
 
-	void MPC5xxxAnalogService::StartScan(uint8_t fifo, Scan& scan)
+	bool MPC5xxxAnalogService::StartScan(uint8_t fifo, Scan& scan)
 	{
+		if (!scan.count) return true;
 		volatile EDMA_tag& dma = DMAController();
 		const uint8_t tx = 2U * fifo;
 		const uint8_t rx = tx + 1U;
@@ -157,11 +174,32 @@ namespace MPC5xxx
 
 		_module.FISR[fifo].R = ClearableFifoFlags;
 		_module.IDCR[fifo].R = CommandAndResultDMA;
+		_module.CFCR[fifo].R = InvalidateFifo;
 		asm volatile("msync" ::: "memory");
 		dma.SERQR.R = rx;
 		dma.SERQR.R = tx;
 		asm volatile("mbar" ::: "memory");
+		// Verify that the command DMA actually feeds this FIFO before
+		// triggering it. A starved scan must not silently return stale data.
+		uint32_t remaining = WaitLimit;
+		while (!_module.FISR[fifo].B.CFCTR)
+			if (!--remaining) return false;
 		_module.CFCR[fifo].R = ContinuousSoftwareTrigger;
+		remaining = WaitLimit;
+		while (!(_module.FISR[fifo].R & EndOfQueueFlag))
+			if (!--remaining) return false;
+		return true;
+	}
+
+	bool MPC5xxxAnalogService::ResetPins()
+	{
+		if (_direct.count && !StopScan(DirectFifo)) return false;
+		if (_mux.count && !StopScan(MuxFifo)) return false;
+		_direct.count = 0;
+		_mux.count = 0;
+		for (auto& slot : _slots) slot = 0;
+		_pinInitializationFailed = false;
+		return true;
 	}
 
 	void MPC5xxxAnalogService::InitPin(EmbeddedIOServices::analogpin_t pin)
@@ -169,32 +207,31 @@ namespace MPC5xxx
 		if (!IsValidPin(pin) || _slots[pin])
 			return;
 
+		if (!AddPin(pin)) _pinInitializationFailed = true;
+	}
+
+	bool MPC5xxxAnalogService::AddPin(EmbeddedIOServices::analogpin_t pin)
+	{
 		const bool mux = IsExternalMuxChannel(pin);
 		Scan& scan = mux ? _mux : _direct;
 		const uint8_t fifo = mux ? MuxFifo : DirectFifo;
-		if (!scan.ready)
-			return;
+		if (!scan.ready) return false;
 		if (!StopScan(fifo))
 		{
 			scan.ready = false;
-			return;
+			return false;
 		}
 
 		const uint32_t command = (static_cast<uint32_t>(ConverterForPin(pin)) << 25U)
 			| (static_cast<uint32_t>(pin) << ChannelNumberShift)
 			| (mux ? SixtyFourSampleCycles << LongSampleTimeShift : 0U);
 
-		// IDLE only means the CFIFO stopped, not that the converter finished.
-		// A conversion on the same ADC into a separate RFIFO completes after
-		// its old in-flight commands. Drain their results before rewinding DMA.
 		uint16_t first;
 		if (!ExecuteCommand(command | EndOfQueue | (SetupFifo << MessageTagShift), true, first))
 		{
-			scan.ready = false;
-			return;
+			scan.ready = StartScan(fifo, scan);
+			return false;
 		}
-		while (_module.FISR[fifo].B.RFCTR)
-			(void)_module.RFPR[fifo].R;
 
 		// EOQ resets the transfer counter without stopping continuous mode.
 		const uint8_t slot = scan.count++;
@@ -208,8 +245,25 @@ namespace MPC5xxx
 		scan.results[slot] = first;
 		asm volatile("dcbf 0,%0; dcbf 0,%1; msync" ::
 			"r"(&scan.commands[slot]), "r"(&scan.results[slot]) : "memory");
-		StartScan(fifo, scan);
+		// Publish the new slot only once the expanded ring is running.
+		if (!StartScan(fifo, scan))
+		{
+			if (!StopScan(fifo))
+			{
+				scan.ready = false;
+				return false;
+			}
+			scan.count = slot;
+			if (slot)
+			{
+				scan.commands[slot - 1U] |= EndOfQueue;
+				asm volatile("dcbf 0,%0; msync" :: "r"(&scan.commands[slot - 1U]) : "memory");
+			}
+			scan.ready = StartScan(fifo, scan);
+			return false;
+		}
 		_slots[pin] = slot + 1U;
+		return true;
 	}
 
 	float MPC5xxxAnalogService::Read(EmbeddedIOServices::analogpin_t pin)
@@ -223,8 +277,10 @@ namespace MPC5xxx
 		const volatile uint16_t *slot = &scan.results[_slots[pin] - 1U];
 		asm volatile("dcbi 0,%0; msync" :: "r"(slot) : "memory");
 		const uint16_t result = *slot;
-		// A lost result would shift every following channel in the ring.
-		if (!scan.ready || _module.FISR[fifo].B.RFOF || _module.FISR[fifo].B.NCF ||
+		// NCF indicates a delay (e.g. a higher-priority conversion), which
+		// preserves slot order. An RFIFO overflow loses a result and shifts
+		// every following channel in the DMA ring.
+		if (!scan.ready || _module.FISR[fifo].B.RFOF ||
 			(DMAController().ERL.R & (3U << (2U * fifo))))
 			return 0.0F;
 
