@@ -32,6 +32,8 @@ namespace MPC5xxx
             Tick On;
             Tick Off;
             uint32_t Sequence; // Incremented at each edge. Odd while active.
+            // Queued channels can start the next pulse before the host reads Off.
+            Tick CompletedOn = 0;
             bool Active() const { return Sequence & 1U; }
         };
 

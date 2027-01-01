@@ -16,13 +16,24 @@ namespace MPC5xxx::PulseCode
         FrameWords,
         // Set 1 PWM uses six words and never runs alongside the pulse code.
         PWMPeriod = On, PWMWidth = Off,
-        Count = FrameWords, LiveCount, Start1, End1, LiveStart1, LiveEnd1
+        CompletedOn = FrameWords, LiveCount, Start1, End1, LiveStart1, LiveEnd1
     };
     enum Action { Cancel, Arm, Adjust, Extend };
+    // Reserve bit 0 for an in-progress write of the completed tick pair.
+    // The public sequence counts edges, with odd values indicating active.
+    constexpr uint32_t RawSequence(uint32_t edges) { return (edges << 1) & 0xffffff; }
+    // A cancellation targets idle, including when a fall is being published.
+    constexpr uint32_t IdleSequence(uint32_t raw) { return (raw + 2u) & 0xfffffcu; }
     constexpr unsigned Function = 3;
     constexpr unsigned QueueFunction = 4;
     constexpr unsigned MaxFollowing = 8;
     constexpr unsigned QueueWords(unsigned following) { return Start1 + 4 * following; }
+    // Keep the 30-word four-entry queue. The sign distinguishes adjust
+    // from arm, and a magnitude of one means no following pulses.
+    constexpr uint32_t QueueCommand(bool active, unsigned following)
+    {
+        return active ? 0xffffffu - following : 1u + following;
+    }
     constexpr unsigned Submit = 5;
     constexpr unsigned Low = 6;
     constexpr unsigned High = 7;
@@ -63,8 +74,8 @@ namespace MPC5xxx::PulseCode
     constexpr unsigned Disarm = Refresh + 2;
     constexpr unsigned SetStart = Disarm + 1;
     constexpr unsigned Rise = SetStart + 2;
-    constexpr unsigned Fall = Rise + 6;
-    constexpr unsigned Clamp = Fall + 6;
+    constexpr unsigned Fall = Rise + 7;
+    constexpr unsigned Clamp = Fall + 7;
     constexpr unsigned UseMinimum = Clamp + 11;
     constexpr unsigned UseWidth = UseMinimum + 1;
 
@@ -96,10 +107,10 @@ namespace MPC5xxx::PulseCode
 
         // Capture the actual start, including a late greater-or-equal match.
         Move(ERTA, ToP) & ~0x100u, Store(On),
-        Load(Sequence), Increment, Store(Sequence),
+        Load(Sequence), Increment, Increment, Store(Sequence),
         Branch(Never, Clamp, false),
         Move(ERTB, ToP) & ~0x40u, Store(Off),
-        Load(Sequence), Increment, Store(Sequence), Stop,
+        Load(Sequence), Increment, Increment, Store(Sequence), Stop,
 
         // Bound (target - actual) before programming B. Equal min/max
         // produces a constant width regardless of the lateness of A.
@@ -123,10 +134,10 @@ namespace MPC5xxx::PulseCode
     // edge pairs. Never access a slot beyond the count sent by the host.
     constexpr unsigned QueueRequest = UseWidth + 3;
     constexpr unsigned QueueSubmit = QueueRequest + 12;
-    constexpr unsigned Copy = QueueSubmit + 11;
+    constexpr unsigned Copy = QueueSubmit + 17;
     constexpr unsigned Apply = Copy + 8 * MaxFollowing;
-    constexpr unsigned QueueFall = Apply + 3;
-    constexpr unsigned Select = QueueFall + 11;
+    constexpr unsigned QueueFall = Apply + 8;
+    constexpr unsigned Select = QueueFall + 16;
     constexpr unsigned ArmSlot = Select + 2 * (MaxFollowing - 1);
 
     constexpr auto BuildCode()
@@ -142,7 +153,10 @@ namespace MPC5xxx::PulseCode
             Load(Expected), Move(P, ToA), Load(Sequence), Compare, Branch(Equal, Disarm), Stop,
             Branch(PendingA, Done), Branch(PendingB, Done),
             Load(Expected), Move(P, ToA), Load(Sequence), Compare, Branch(Equal, Done, false),
-            Load(Count), Store(LiveCount), Move(P, ToA) & ~4u, Branch(Equal, Apply)
+            // P = abs(command) - 1, with A holding the copy count.
+            Load(Command), Move(P, ToA) & ~4u, Branch(Negative, Copy - 4, false),
+            Move(Zero, ToP), Subtract, Move(A, ToP),
+            Decrement, Store(LiveCount), Branch(Equal, Apply), Move(P, ToA)
         };
         for (auto word : request) code[pc++] = word;
         for (unsigned i = 0; i < MaxFollowing; ++i)
@@ -157,10 +171,18 @@ namespace MPC5xxx::PulseCode
             code[pc++] = Branch(Equal, Apply);
             code[pc++] = Move(P, ToA);
         }
+        // Restore Arm (1) or Adjust (2) in A for the shared request path.
         code[pc++] = Load(Command);
+        code[pc++] = Move(P, ToA) & ~4u;
+        code[pc++] = Move(Zero, ToP);
+        code[pc++] = Increment;
+        code[pc++] = Branch(Negative, Apply + 6, false);
+        code[pc++] = Increment;
         code[pc++] = Move(P, ToA);
         code[pc++] = Branch(Never, Request + 10, false); // load live end and limits
         constexpr uint32_t fall[] = {
+            Load(Sequence), Increment, Store(Sequence),
+            Load(On), Store(CompletedOn),
             Move(ERTB, ToP) & ~0x40u, Store(Off),
             Load(Sequence), Increment, Store(Sequence),
             Load(LiveCount), Move(P, ToA) & ~4u, Branch(Equal, Done),
@@ -186,7 +208,7 @@ namespace MPC5xxx::PulseCode
     static_assert(Code[Request + 10 - Base] == Load(End));
     static_assert(Code[QueueSubmit - Base] == Branch(PendingA, Done));
     static_assert(Code[Copy - Base] == Load(Start1));
-    static_assert(Code[QueueFall - Base + 1] == Store(Off));
+    static_assert(Code[QueueFall - Base + 4] == Store(CompletedOn) && Code[QueueFall - Base + 6] == Store(Off));
     static_assert(Code[ArmSlot - Base] == Load(LiveEnd1));
     static_assert(Code.back() == MatchA);
 

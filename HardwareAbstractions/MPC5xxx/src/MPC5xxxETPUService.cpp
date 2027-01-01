@@ -414,7 +414,9 @@ namespace MPC5xxx
     {
         if (!Claimed(channel)) return {};
         const auto frame = PulseFrame(channel);
+        const bool queued = Registers(channel).CR.B.CFS == QueueFunction;
         uint32_t sequence;
+        uint32_t completedOn;
         uint32_t on;
         uint32_t off;
         do
@@ -422,10 +424,11 @@ namespace MPC5xxx
             sequence = frame[Sequence];
             on = frame[On];
             off = frame[Off];
-        } while (sequence != frame[Sequence]);
+            completedOn = queued ? frame[CompletedOn] : on;
+        } while ((sequence & 1u) || sequence != frame[Sequence]);
         const Tick now = _timer->GetTick();
         const auto offset = _offset[channel / 32];
-        return {Expand(on, offset, now), Expand(off, offset, now), sequence & Mask};
+        return {Expand(on, offset, now), Expand(off, offset, now), (sequence & Mask) >> 1, Expand(completedOn, offset, now)};
     }
 
     bool MPC5xxxETPUService::Schedule(uint16_t channel, uint32_t sequence, const Pulse &pulse,
@@ -470,15 +473,14 @@ namespace MPC5xxx
                 frame[End1 + 4 * i] = (edges.Off / Divider + offset) & Mask;
             }
         }
-        if (queued) frame[Count] = count;
         frame[Start] = (pulse.On / Divider + offset) & Mask;
         frame[End] = (pulse.Off / Divider + offset) & Mask;
         const Tick lower = (minimum + Divider - 1) / Divider;
         const Tick upper = maximum / Divider;
         frame[Minimum] = lower;
         frame[Maximum] = fixed || upper < lower ? lower : upper;
-        frame[Expected] = sequence;
-        frame[Command] = refresh ? Extend : active ? Adjust : Arm;
+        frame[Expected] = RawSequence(sequence);
+        frame[Command] = queued ? QueueCommand(active, count) : refresh ? Extend : active ? Adjust : Arm;
         asm volatile("mbar" ::: "memory");
         Registers(channel).HSRR.R = Submit;
         return true;
@@ -491,7 +493,7 @@ namespace MPC5xxx
         const auto sequence = frame[Sequence];
         // An even sequence can be disarmed. If a dwell is active, clear
         // its tail and let the existing off compare finish it.
-        frame[Expected] = (sequence + (sequence & 1U)) & Mask;
+        frame[Expected] = IdleSequence(sequence);
         frame[Command] = PulseCode::Cancel;
         asm volatile("mbar" ::: "memory");
         Registers(channel).HSRR.R = Submit;
