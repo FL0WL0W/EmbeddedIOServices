@@ -41,6 +41,7 @@ namespace MPC5xxx
         virtual bool Synchronize(EmbeddedIOServices::ITimerService &timer) = 0;
         virtual bool Write(uint16_t channel, bool high) = 0;
         virtual bool Read(uint16_t channel) const = 0;
+        virtual bool InitPWMInput(uint16_t channel, float minFrequency) = 0;
         virtual bool WritePWM(uint16_t channel, float period, float width) = 0;
         virtual void ReadPWM(uint16_t channel, float &period, float &width) const = 0;
 

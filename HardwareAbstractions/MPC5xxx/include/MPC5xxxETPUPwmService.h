@@ -10,7 +10,10 @@ namespace MPC5xxx
         IETPUService &_service;
     public:
         explicit MPC5xxxETPUPwmService(IETPUService &service) : _service(service) {}
-        void InitInput(uint16_t, float) override {}
+        void InitInput(uint16_t channel, float minFrequency) override
+        {
+            _service.InitPWMInput(channel, minFrequency);
+        }
         void InitOutput(uint16_t channel, float period, float width) override
         {
             WritePeriodAndPulseWidth(channel, period, width);
